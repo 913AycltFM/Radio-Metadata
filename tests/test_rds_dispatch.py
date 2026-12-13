@@ -141,6 +141,50 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         sender.assert_not_called()
         self.assertFalse(record.call_args.args[2]["success"])
 
+
+    async def test_dispatch_sends_breakawayone_http_radio_text_to_selected_fm_core(self):
+        output = {
+            "id": "breakaway-main", "name": "BreakawayOne FM", "station_id": "main",
+            "encoder_profile": "breakawayone_rds", "protocol": "breakawayone_http",
+            "transport": "tcp", "host": "127.0.0.1", "port": 8282,
+            "fm_core": "fm2", "enabled": True,
+        }
+        response = Mock()
+        response.status = 200
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        response.read = Mock(return_value=b"")
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.urlopen", return_value=response) as request,
+            patch.object(main, "record_output_log") as record,
+        ):
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Beyoncé", "title": "Café"})
+        request.assert_called_once()
+        url = request.call_args.args[0].full_url
+        self.assertIn("/parameter/fm2/misc/rds_rt?", url)
+        self.assertIn("set=Beyonce", url)
+        self.assertIn("Cafe", url)
+        self.assertTrue(record.call_args.args[2]["success"])
+
+    async def test_breakawayone_rejects_missing_title_without_http_request(self):
+        output = {
+            "id": "breakaway-main", "name": "BreakawayOne FM", "station_id": "main",
+            "encoder_profile": "breakawayone_rds", "protocol": "breakawayone_http",
+            "transport": "tcp", "host": "127.0.0.1", "port": 8282,
+            "fm_core": "fm1", "enabled": True,
+        }
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.urlopen") as request,
+            patch.object(main, "record_output_log") as record,
+        ):
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": ""})
+        request.assert_not_called()
+        self.assertFalse(record.call_args.args[2]["success"])
+
     async def test_dispatch_fails_closed_for_unverified_vendor_profile(self):
         output = {
             "id": "vendor-encoder", "name": "Vendor encoder", "station_id": "main",
