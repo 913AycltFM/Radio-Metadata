@@ -94,7 +94,7 @@ async def deliver_audemat_fmb(
     if artist:
         commands.append(f"Artistname={artist}")
     commands.append(f"Songtitle={title}")
-    payload = ("\\r\\n".join(commands) + "\\r\\n").encode("ascii")
+    payload = ("\r\n".join(commands) + "\r\n").encode("ascii")
 
     transport_name = str(destination.get("transport") or "").lower()
     if transport_name == "udp":
