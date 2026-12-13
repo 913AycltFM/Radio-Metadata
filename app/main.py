@@ -55,9 +55,8 @@ from app.metadata.artwork_lookup import lookup_artwork
 from app.inputs.acrcloud import recognize_stream
 from app.inputs.westwoodone import parse_westwoodone_datagram
 from app.auth import admin_exists, create_admin, create_session, delete_session, session_username, verify_admin
-from app.rds.dispatch import build_now_playing_frame, to_rds_ascii
+from app.rds.drivers import get_rds_driver
 from app.rds.rtplus import build_rtplus_preview
-from app.rds.transports import TCPTransport, UDPTransport, SerialTransport
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1184,7 +1183,7 @@ async def dispatch_current_live_override(station_id: str) -> None:
 
 
 async def dispatch_rds_metadata(metadata: dict[str, Any]) -> None:
-    """Send supported UECP PS/RadioText updates to station-matched RDS encoders."""
+    """Dispatch metadata through the verified driver for each matching RDS output."""
     station_id = str(metadata.get("station_id") or metadata.get("id") or "")
     if not station_id:
         return
@@ -1194,31 +1193,10 @@ async def dispatch_rds_metadata(metadata: dict[str, Any]) -> None:
     for destination in list_rds_outputs():
         if not destination.get("enabled") or destination.get("station_id", "*") not in {"*", station_id}:
             continue
-        selected_profile = destination.get("encoder_profile", "uecp_rds_encoders")
-        if selected_profile == "orban_optimod":
-            try:
-                artist = to_rds_ascii(metadata.get("artist") or "", max_length=256)
-                title = to_rds_ascii(metadata.get("title") or "", max_length=256)
-                if not title:
-                    raise ValueError("Now-playing metadata must include a title before RDS transmission.")
-                text = to_rds_ascii(f"{artist} - {title}" if artist else title, max_length=256)
-                radio_text = text[:128]
-                payload = f"DPS={text}\r\nRT={radio_text}\r\n".encode("ascii")
-                await TCPTransport(destination["host"], destination["port"]).send(payload)
-                result = {"success": True, "status_code": None,
-                          "message": "Sent Orban Optimod dynamic Program Service and RadioText commands via TCP."}
-            except Exception as exc:
-                result = {"success": False, "status_code": None, "message": str(exc)[:500]}
-            record_output_log(
-                {"id": "rds-" + destination["id"], "name": "RDS: " + destination["name"]},
-                metadata, result, datetime.now(timezone.utc).isoformat(),
-            )
-            if result["success"]:
-                logger.info("Orban Optimod RDS output %s delivered metadata for station %s", destination["name"], station_id)
-            else:
-                logger.warning("Orban Optimod RDS output %s failed for station %s: %s", destination["name"], station_id, result["message"])
-            continue
-        if selected_profile != "uecp_rds_encoders":
+        selected_profile = str(destination.get("encoder_profile") or "uecp_rds_encoders")
+        driver = get_rds_driver(selected_profile)
+        sequence = last_rds_sequence.get(destination["id"], 0)
+        if driver is None:
             result = {
                 "success": False,
                 "status_code": None,
@@ -1228,44 +1206,21 @@ async def dispatch_rds_metadata(metadata: dict[str, Any]) -> None:
                     "only when the target encoder is configured for UECP."
                 ),
             }
-            record_output_log(
-                {"id": "rds-" + destination["id"], "name": "RDS: " + destination["name"]},
-                metadata, result, datetime.now(timezone.utc).isoformat(),
-            )
-            logger.warning("RDS output %s skipped: %s", destination["name"], result["message"])
-            continue
-        sequence = last_rds_sequence.get(destination["id"], 0)
-        try:
-            frame = build_now_playing_frame(
-                profile,
-                metadata,
-                site_address=int(destination.get("site_address") or 0),
-                encoder_address=int(destination.get("encoder_address") or 0),
-                sequence=sequence,
-            )
-            transport_name = destination["transport"]
-            if transport_name == "tcp":
-                transport = TCPTransport(destination["host"], destination["port"])
-            elif transport_name == "udp":
-                transport = UDPTransport(destination["host"], destination["port"])
-            else:
-                transport = SerialTransport(
-                    destination["serial_port"], baudrate=int(destination.get("baud_rate") or 9600)
-                )
-            await transport.send(frame)
-            last_rds_sequence[destination["id"]] = (sequence + 1) % 256
-            result = {"success": True, "status_code": None,
-                      "message": f"Sent UECP PS/RadioText frame ({len(frame)} bytes) via {transport_name.upper()}."}
-        except Exception as exc:
-            result = {"success": False, "status_code": None, "message": str(exc)[:500]}
+        else:
+            try:
+                result = await driver(destination, profile, metadata, sequence)
+                if selected_profile == "uecp_rds_encoders" and result.get("success"):
+                    last_rds_sequence[destination["id"]] = (sequence + 1) % 256
+            except Exception as exc:
+                result = {"success": False, "status_code": None, "message": str(exc)[:500]}
         record_output_log(
             {"id": "rds-" + destination["id"], "name": "RDS: " + destination["name"]},
             metadata, result, datetime.now(timezone.utc).isoformat(),
         )
         if result["success"]:
-            logger.info("RDS output %s delivered UECP metadata for station %s", destination["name"], station_id)
+            logger.info("RDS output %s delivered metadata for station %s", destination["name"], station_id)
         else:
-            logger.warning("RDS output %s failed for station %s: %s", destination["name"], station_id, result["message"])
+            logger.warning("RDS output %s failed or was skipped for station %s: %s", destination["name"], station_id, result["message"])
 
 
 async def dispatch_metadata(metadata: dict[str, Any]) -> None:
