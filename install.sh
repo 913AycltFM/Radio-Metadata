@@ -10,11 +10,7 @@ echo "Radio Metadata"
 echo "BY 91.3 Ayclt FM"
 echo
 
-# Optional Let's Encrypt setup. Set these environment variables for unattended installs.
-RADIO_METADATA_DOMAIN="${RADIO_METADATA_DOMAIN:-}"
-LETSENCRYPT_EMAIL="${LETSENCRYPT_EMAIL:-}"
-ENABLE_LETSENCRYPT="${ENABLE_LETSENCRYPT:-}"
-
+# HTTPS is configured later from Settings > Website domain & HTTPS; no terminal prompts are used.\n
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Run with sudo: sudo bash install.sh [branch]"
   exit 1
@@ -59,6 +55,10 @@ fi
 install -d -o "${APP_USER}" -g "${APP_USER}" /var/lib/radio-metadata
 chown "${APP_USER}:${APP_USER}" .env
 chmod 640 .env
+
+# Pre-create Certbot state directories so systemd can expose only these
+# paths as writable while ProtectSystem=full remains enabled.
+install -d -m 755 /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/cache/letsencrypt
 
 # Public web traffic enters through Nginx on standard HTTP/HTTPS ports.
 # Uvicorn remains private on loopback; HTTPS can be enabled below with Let's Encrypt.
@@ -118,7 +118,9 @@ NoNewPrivileges=false
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=true
-ReadWritePaths=${APP_DIR} /var/lib/radio-metadata
+# The dashboard invokes a narrowly scoped root helper for Certbot/Nginx.
+# These are the only additional system paths the app service needs writable.
+ReadWritePaths=${APP_DIR} /var/lib/radio-metadata /etc/nginx /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/cache/letsencrypt
 
 [Install]
 WantedBy=multi-user.target
@@ -438,111 +440,10 @@ chmod 750 /var/lib/radio-metadata
 systemctl daemon-reload
 systemctl enable --now radio-metadata
 
-# Optional free HTTPS using Nginx + Let's Encrypt. Existing HTTP/LAN installs
-# remain unchanged unless the operator explicitly enables this feature.
-if [[ -z "$ENABLE_LETSENCRYPT" && -t 0 ]]; then
-  read -r -p "Configure free HTTPS with Let's Encrypt now? [y/N] " answer
-  [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]] && ENABLE_LETSENCRYPT="yes"
-fi
-
-HTTPS_RESULT="not configured"
-if [[ "$ENABLE_LETSENCRYPT" =~ ^(1|yes|true|y)$ || -n "$RADIO_METADATA_DOMAIN" ]]; then
-  if [[ -z "$RADIO_METADATA_DOMAIN" && -t 0 ]]; then
-    read -r -p "Domain name for Radio Metadata (for example metadata.example.com): " RADIO_METADATA_DOMAIN
-  fi
-  if [[ -z "$LETSENCRYPT_EMAIL" && -t 0 ]]; then
-    read -r -p "Email address for Let's Encrypt notices: " LETSENCRYPT_EMAIL
-  fi
-
-  if [[ ! "$RADIO_METADATA_DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]]; then
-    echo "HTTPS setup skipped: a valid public DNS domain is required."
-  elif [[ ! "$LETSENCRYPT_EMAIL" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
-    echo "HTTPS setup skipped: a valid email address is required."
-  else
-    echo "Installing Nginx and Certbot..."
-    apt-get install -y nginx certbot python3-certbot-nginx
-    APP_PORT_VALUE="$(awk -F= '$1 == "APP_PORT" {gsub(/[[:space:]]/, "", $2); print $2}' "$APP_DIR/.env" | tail -n1)"
-    APP_PORT_VALUE="${APP_PORT_VALUE:-8000}"
-
-    # Keep Uvicorn private behind the Nginx HTTPS reverse proxy.
-    if grep -q '^APP_HOST=' "$APP_DIR/.env"; then
-      sed -i 's/^APP_HOST=.*/APP_HOST=127.0.0.1/' "$APP_DIR/.env"
-    else
-      printf '\nAPP_HOST=127.0.0.1\n' >> "$APP_DIR/.env"
-    fi
-
-    cat >"/etc/nginx/sites-available/radio-metadata" <<NGINX
-server {
-    listen 80 default_server;
-    listen [::]:80 default_server;
-    server_name _;
-
-    client_max_body_size 10m;
-
-    location / {
-        proxy_pass http://127.0.0.1:$APP_PORT_VALUE;
-        proxy_http_version 1.1;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection "upgrade";
-    }
-}
-
-server {
-    listen 80;
-    listen [::]:80;
-    server_name $RADIO_METADATA_DOMAIN;
-
-    client_max_body_size 10m;
-
-    location / {
-        proxy_pass http://127.0.0.1:$APP_PORT_VALUE;
-        proxy_http_version 1.1;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection "upgrade";
-    }
-}
-NGINX
-    ln -sfn /etc/nginx/sites-available/radio-metadata /etc/nginx/sites-enabled/radio-metadata
-    rm -f /etc/nginx/sites-enabled/default
-    if nginx -t; then
-      systemctl enable --now nginx
-      systemctl restart radio-metadata
-      if certbot --nginx --non-interactive --agree-tos --redirect --email "$LETSENCRYPT_EMAIL" -d "$RADIO_METADATA_DOMAIN"; then
-        systemctl enable --now certbot.timer
-        install -d -m 755 /etc/letsencrypt/renewal-hooks/deploy
-        cat >/etc/letsencrypt/renewal-hooks/deploy/reload-nginx <<'HOOK'
-#!/usr/bin/env sh
-systemctl reload nginx
-HOOK
-        chmod 755 /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
-        HTTPS_RESULT="https://$RADIO_METADATA_DOMAIN"
-      else
-        echo "Let's Encrypt could not issue a certificate. Check DNS and ensure inbound ports 80 and 443 are reachable, then retry with:"
-        echo "sudo certbot --nginx -d $RADIO_METADATA_DOMAIN"
-        HTTPS_RESULT="certificate issuance failed; Nginx HTTP proxy remains configured"
-      fi
-    else
-      echo "HTTPS setup skipped: Nginx configuration test failed."
-    fi
-  fi
-fi
-
+# Domain and free HTTPS certificate setup are managed in the web dashboard.
+# The installer intentionally does not ask for a domain/email or run Certbot.
 echo
 echo "Radio Metadata installed."
 echo "BY 91.3 Ayclt FM"
-echo "Status: sudo systemctl status radio-metadata"
-echo "Logs:   sudo journalctl -u radio-metadata -f"
-if [[ "$HTTPS_RESULT" == https://* ]]; then
-  echo "URL:    $HTTPS_RESULT"
-else
-  echo "URL:    http://<server-ip> (port 80)"
-  echo "HTTPS:  $HTTPS_RESULT"
-fi
+echo "URL:    http://<server-ip> (port 80)"
+echo "HTTPS:  Configure your domain and free certificate in Settings > Website domain & HTTPS."
