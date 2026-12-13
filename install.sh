@@ -228,6 +228,11 @@ fi
 "${GIT[@]}" merge --ff-only origin/main
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
+# Ensure the Certbot paths exist before the refreshed HTTPS helper starts a
+# transient systemd service with these paths in ReadWritePaths. Missing paths
+# make systemd fail mount-namespace setup with status 226/NAMESPACE.
+install -d -m 755 /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/cache/letsencrypt
+
 # Refresh the privileged HTTPS helper as part of the normal dashboard updater.
 # Existing installations must receive this helper fix without rerunning the
 # installer or asking the operator to use terminal commands.
