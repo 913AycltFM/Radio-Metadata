@@ -1152,6 +1152,8 @@ class OutputCreate(BaseModel):
                 raise ValueError("Enter a valid IANA timezone, such as America/Chicago.")
         if self.transport in {"icecast", "shoutcast"}:
             self.url = self.server_url.strip()
+        if self.output_type == "orban_opticodec" and self.transport != "tcp":
+            raise ValueError("Orban Opticodec-PC requires TCP/IP delivery. Configure the encoder as a TCP server and allow this server's IP address.")
         if self.output_type == "omnia9_streaming":
             if self.transport != "http" or self.method != "GET":
                 raise ValueError("Omnia.9 Streaming requires an HTTP GET request.")
