@@ -1152,7 +1152,15 @@ class OutputCreate(BaseModel):
                 raise ValueError("Enter a valid IANA timezone, such as America/Chicago.")
         if self.transport in {"icecast", "shoutcast"}:
             self.url = self.server_url.strip()
-        if self.transport in {"http", "icecast", "shoutcast"} and self.output_type not in {"tunein_radio", "iono_fm", "aiir_cms", "radioplayer", "spinitron"}:
+        if self.output_type == "omnia9_streaming":
+            if self.transport != "http" or self.method != "GET":
+                raise ValueError("Omnia.9 Streaming requires an HTTP GET request.")
+            parsed_omnia = urlsplit(self.url.strip())
+            if parsed_omnia.scheme not in {"http", "https"} or not parsed_omnia.hostname or parsed_omnia.username or parsed_omnia.password or parsed_omnia.query or parsed_omnia.fragment:
+                raise ValueError("Enter the Omnia.9 metadata parameter URL without credentials, query parameters, or a fragment.")
+            if not re.search(r"/parameter/stream[1-3]/strm_new/metadata_strm/?$", parsed_omnia.path):
+                raise ValueError("Omnia.9 URL must end with /parameter/stream1/strm_new/metadata_strm (use stream2 or stream3 when appropriate).")
+        if self.transport in {"http", "icecast", "shoutcast"} and self.output_type not in {"tunein_radio", "iono_fm", "aiir_cms", "radioplayer", "spinitron", "omnia9_streaming"}:
             parsed = urlsplit(self.url)
             if parsed.scheme not in {"http", "https"} or not parsed.hostname:
                 raise ValueError("HTTP and streaming-server URLs must be absolute HTTP or HTTPS URLs.")
