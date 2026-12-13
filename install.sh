@@ -317,6 +317,7 @@ def run_in_host_namespace():
         "--property=ProtectSystem=no",
         "--property=ProtectHome=no",
         "--property=PrivateMounts=no",
+        "--property=ReadWritePaths=/etc/nginx /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/cache/letsencrypt /opt/radio-metadata",
         "/usr/local/sbin/radio-metadata-https", *sys.argv[1:],
     ]
     result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
