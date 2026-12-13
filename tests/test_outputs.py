@@ -952,6 +952,23 @@ class OutputDestinationCheckTests(unittest.TestCase):
 
 
 class SupportedOutputProfileRegistryTests(unittest.TestCase):
+    def test_npr_composer_profile_requires_npr_cadence_transport(self):
+        with self.assertRaisesRegex(ValueError, "requires the NPR Cadence API transport"):
+            OutputCreate(name="NPR", output_type="npr_composer_playlist", transport="http",
+                url="https://example.invalid/metadata")
+        item = OutputCreate(name="NPR", output_type="npr_composer_playlist",
+            transport="nprcadence",
+            cadence_channel_id="123e4567-e89b-12d3-a456-426614174000",
+            cadence_client_id="client-id", cadence_client_secret="client-secret",
+            cadence_timezone="America/Chicago")
+        self.assertEqual(item.transport, "nprcadence")
+
+    def test_npr_cadence_transport_cannot_be_used_by_other_profiles(self):
+        with self.assertRaisesRegex(ValueError, "only be used with the NPR Composer profile"):
+            OutputCreate(name="Generic", output_type="custom_http", transport="nprcadence",
+                cadence_channel_id="123e4567-e89b-12d3-a456-426614174000",
+                cadence_client_id="client-id", cadence_client_secret="client-secret")
+
     def test_all_master_output_profiles_are_accepted(self):
         from app.main import OUTPUT_PROFILE_TYPES
         self.assertEqual(len(OUTPUT_PROFILE_TYPES), 46)
