@@ -69,7 +69,7 @@ class InstallerHttpsTests(unittest.TestCase):
         updater = self.installer.split("cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'", 1)[1]
         updater = updater.split("\nUPDATER", 1)[0]
         self.assertIn('HTTPS_MARKER="cat >/usr/local/sbin/radio-metadata-https', updater)
-        self.assertIn('sed -n "/^cat>\\/usr\\/local\\/sbin\\/radio-metadata-https', updater)
+        self.assertIn('sed -n "/^cat >\\/usr\\/local\\/sbin\\/radio-metadata-https', updater)
         self.assertNotIn('sed -n "/^cat>\\/usr\\/local\\/sbin\\/radio-metadata-https', updater)
 
     def test_installer_shell_syntax(self):
