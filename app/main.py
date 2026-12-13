@@ -1273,7 +1273,7 @@ async def dispatch_rds_metadata(metadata: dict[str, Any]) -> None:
                     raise ValueError("Now-playing metadata must include a title before RDS transmission.")
                 text = to_rds_ascii(f"{artist} - {title}" if artist else title, max_length=256)
                 radio_text = text[:128]
-                payload = f"DPS={text}\\r\\nRT={radio_text}\\r\\n".encode("ascii")
+                payload = f"DPS={text}\r\nRT={radio_text}\r\n".encode("ascii")
                 await TCPTransport(destination["host"], destination["port"]).send(payload)
                 result = {"success": True, "status_code": None,
                           "message": "Sent Orban Optimod dynamic Program Service and RadioText commands via TCP."}
