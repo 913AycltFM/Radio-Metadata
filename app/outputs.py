@@ -791,7 +791,7 @@ for _profile_id, _handler in (
 async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
     profile_id = str(destination.get("output_type") or "")
     profile = OUTPUT_PROFILES.get(profile_id)
-    if profile is None:
+    if profile_id and profile is None:
         return {
             "success": False,
             "status_code": None,
