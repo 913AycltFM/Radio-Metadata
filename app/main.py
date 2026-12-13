@@ -6509,7 +6509,7 @@ async def process_megaseg_values(source: dict[str, Any], values: dict[str, Any],
 
 
 async def handle_megaseg_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, source: dict[str, Any]) -> None:
-    """Receive one MegaSeg 6.3+ JSON-over-TCP metadata object (\json mode)."""
+    """Receive one MegaSeg 6.3+ JSON-over-TCP metadata object."""
     raw = bytearray()
     try:
         while len(raw) <= 65536:
