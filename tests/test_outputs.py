@@ -929,6 +929,11 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
                         tunein_station_id="s12345", tunein_partner_id="test-partner",
                         tunein_partner_key="test-key",
                     )
+                elif profile == "omnia9_streaming":
+                    item = OutputCreate(
+                        name="Profile test", output_type=profile, transport="http", method="GET",
+                        url="http://192.0.2.10:7380/parameter/stream1/strm_new/metadata_strm",
+                    )
                 else:
                     item = OutputCreate(
                         name="Profile test", output_type=profile,
@@ -1007,6 +1012,59 @@ class TuneInRadioOutputTests(unittest.TestCase):
         }, {"artist": "", "title": "Song"}))
         self.assertFalse(result["success"])
         self.assertIn("no request was sent", result["message"])
+
+
+class Omnia9StreamingOutputTests(unittest.TestCase):
+    def test_omnia9_sends_formatted_track_using_set_parameter(self):
+        class Response:
+            status_code = 200
+            is_success = True
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def get(self, url, **kwargs):
+                self.url = url
+                self.params = kwargs.get("params")
+                self.follow_redirects = kwargs.get("follow_redirects")
+                return Response()
+        client = Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(deliver_output({
+                "output_type": "omnia9_streaming", "transport": "http",
+                "method": "GET", "url": "http://192.0.2.10:7380/parameter/stream2/strm_new/metadata_strm",
+            }, {"artist": "Beyoncé & Friends", "title": "Café + Live"}))
+        self.assertTrue(result["success"])
+        self.assertEqual(client.url, "http://192.0.2.10:7380/parameter/stream2/strm_new/metadata_strm")
+        self.assertEqual(client.params, {"set": "Beyoncé & Friends - Café + Live"})
+        self.assertFalse(client.follow_redirects)
+
+    def test_omnia9_requires_title_and_valid_parameter_url(self):
+        result = asyncio.run(deliver_output({
+            "output_type": "omnia9_streaming", "transport": "http",
+            "method": "GET", "url": "http://192.0.2.10:7380/parameter/stream1/strm_new/metadata_strm",
+        }, {"artist": "Artist", "title": ""}))
+        self.assertFalse(result["success"])
+        self.assertIn("requires a track title", result["message"])
+        result = asyncio.run(deliver_output({
+            "output_type": "omnia9_streaming", "transport": "http",
+            "method": "GET", "url": "http://192.0.2.10:7380/other/path",
+        }, {"artist": "Artist", "title": "Track"}))
+        self.assertFalse(result["success"])
+        self.assertIn("metadata parameter endpoint", result["message"])
+
+    def test_omnia9_profile_requires_http_get_and_documented_path(self):
+        item = OutputCreate(
+            name="Omnia.9", output_type="omnia9_streaming", transport="http", method="GET",
+            url="http://192.0.2.10:7380/parameter/stream1/strm_new/metadata_strm",
+        )
+        self.assertEqual(item.output_type, "omnia9_streaming")
+        with self.assertRaises(ValueError):
+            OutputCreate(name="Omnia.9", output_type="omnia9_streaming", transport="http", method="POST",
+                url="http://192.0.2.10:7380/parameter/stream1/strm_new/metadata_strm")
+        with self.assertRaises(ValueError):
+            OutputCreate(name="Omnia.9", output_type="omnia9_streaming", transport="http", method="GET",
+                url="http://192.0.2.10:7380/other/path")
 
 
 class StreamSLiveEncoderOutputTests(unittest.TestCase):
