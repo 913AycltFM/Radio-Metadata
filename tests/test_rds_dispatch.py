@@ -83,10 +83,33 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         sender.assert_not_called()
         self.assertFalse(record.call_args.args[2]["success"])
 
+    async def test_dispatch_sends_2wcom_c02_using_documented_uecp_driver(self):
+        output = {
+            "id": "c02-main", "name": "2wcom C02", "station_id": "main",
+            "encoder_profile": "2wcom_c02_rds", "protocol": "uecp",
+            "transport": "tcp", "host": "127.0.0.1", "port": 15000,
+            "enabled": True, "site_address": 12, "encoder_address": 4,
+        }
+        sender = AsyncMock()
+        transport = Mock()
+        transport.send = sender
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.TCPTransport", return_value=transport),
+            patch.object(main, "record_output_log") as record,
+        ):
+            main.last_rds_sequence.pop("c02-main", None)
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Test Artist", "title": "Test Song"})
+        sender.assert_awaited_once()
+        frame = decode_frame(sender.await_args.args[0])
+        self.assertEqual((frame.site_address, frame.encoder_address, frame.sequence), (12, 4, 0))
+        self.assertTrue(record.call_args.args[2]["success"])
+
     async def test_dispatch_fails_closed_for_unverified_vendor_profile(self):
         output = {
             "id": "vendor-encoder", "name": "Vendor encoder", "station_id": "main",
-            "encoder_profile": "2wcom_c02_rds", "transport": "tcp",
+            "encoder_profile": "aev_evo_rds", "transport": "tcp",
             "host": "127.0.0.1", "port": 10001, "enabled": True,
             "site_address": 0, "encoder_address": 0,
         }
