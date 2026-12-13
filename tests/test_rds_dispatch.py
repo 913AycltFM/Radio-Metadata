@@ -36,7 +36,7 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
             patch.object(main, "list_rds_outputs", return_value=[output]),
-            patch.object(main, "TCPTransport", return_value=transport),
+            patch("app.rds.drivers.TCPTransport", return_value=transport),
             patch.object(main, "record_output_log") as record,
         ):
             main.last_rds_sequence.pop("encoder-main", None)
@@ -59,7 +59,7 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
             patch.object(main, "list_rds_outputs", return_value=[output]),
-            patch.object(main, "TCPTransport", return_value=transport),
+            patch("app.rds.drivers.TCPTransport", return_value=transport),
             patch.object(main, "record_output_log") as record,
         ):
             await main.dispatch_rds_metadata({"id": "main", "artist": "Beyoncé", "title": "Café"})
@@ -76,7 +76,7 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
             patch.object(main, "list_rds_outputs", return_value=[output]),
-            patch.object(main, "TCPTransport") as sender,
+            patch("app.rds.drivers.TCPTransport") as sender,
             patch.object(main, "record_output_log") as record,
         ):
             await main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": ""})
@@ -93,7 +93,7 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
             patch.object(main, "list_rds_outputs", return_value=[output]),
-            patch.object(main, "TCPTransport") as sender,
+            patch("app.rds.drivers.TCPTransport") as sender,
             patch.object(main, "record_output_log") as record,
         ):
             await main.dispatch_rds_metadata({"id": "main", "artist": "A", "title": "B"})
@@ -112,14 +112,14 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
             patch.object(main, "list_rds_outputs", return_value=[output]),
-            patch.object(main, "TCPTransport") as sender,
+            patch("app.rds.drivers.TCPTransport") as sender,
         ):
             await main.dispatch_rds_metadata({"id": "main", "artist": "A", "title": "B"})
             sender.assert_not_called()
         with (
             patch.object(main, "get_rds_profile", return_value={"enabled": False, "ps_name": "AYCLTFM "}),
             patch.object(main, "list_rds_outputs", return_value=[dict(output, station_id="main")]),
-            patch.object(main, "TCPTransport") as sender,
+            patch("app.rds.drivers.TCPTransport") as sender,
         ):
             await main.dispatch_rds_metadata({"id": "main", "artist": "A", "title": "B"})
             sender.assert_not_called()
