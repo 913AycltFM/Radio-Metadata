@@ -79,7 +79,7 @@ _RDS_PROFILES = (
     ("audessence_rds", "Audessence RDS Encoder", "tcp", "planned"),
     ("breakawayone_rds", "BreakawayOne RDS Encoder", "http", "implemented"),
     ("custom_rds_ascii", "Custom RDS ASCII Output", "tcp", "planned"),
-    ("deva_smartgen_rds", "Deva SmartGen RDS Encoders", "tcp", "planned"),
+    ("deva_smartgen_rds", "Deva SmartGen RDS Encoders", "tcp", "implemented"),
     ("ecreso_rds", "Ecreso RDS Encoder", "tcp", "planned"),
     ("inovonics_rds", "Inovonics RDS Encoder", "tcp", "planned"),
     ("nautel_rds", "Nautel RDS Encoder", "tcp", "planned"),
