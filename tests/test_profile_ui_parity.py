@@ -49,6 +49,10 @@ class ProfileUiParityTests(unittest.TestCase):
         self.assertIn('profile==="audemat_fmb80_fmb50"?"udp"', self.app_js)
         self.assertIn('selectedProfile==="audemat_fmb80_fmb50"?"udp":"tcp"', self.app_js)
 
+    def test_input_form_does_not_reference_sync_local_hook_outside_sync(self):
+        self.assertNotIn('classList.toggle("hidden",hook||bc);form.onsubmit=saveInput;', self.app_js)
+        self.assertIn('form.onsubmit=saveInput;', self.app_js)
+
 
 if __name__ == "__main__":
     unittest.main()
