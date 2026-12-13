@@ -19,6 +19,7 @@ import httpx
 
 from app.database import get_song_history
 from app.output_adapters import FunctionOutputAdapter, OutputAdapterRegistry
+from app.output_registry import OUTPUT_PROFILES
 
 PLACEHOLDER = re.compile(r"\{(artist|title|album|artwork_url|station|duration|played_at)\}")
 DEFAULT_TEMPLATE = '{"artist":"{artist}","title":"{title}","album":"{album}","artwork_url":"{artwork_url}","station":"{station}","duration":{duration},"played_at":"{played_at}"}'
@@ -788,6 +789,17 @@ for _profile_id, _handler in (
 
 
 async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    profile_id = str(destination.get("output_type") or "")
+    profile = OUTPUT_PROFILES.get(profile_id)
+    if profile is not None and profile.adapter_status == "planned":
+        return {
+            "success": False,
+            "status_code": None,
+            "message": (
+                f"Output profile '{profile.label}' is selectable but its vendor-specific "
+                "delivery integration is not implemented yet. No data was sent."
+            ),
+        }
     transport = str(destination.get("transport") or "http").lower()
     if transport == "nprcadence":
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
