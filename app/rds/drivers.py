@@ -74,6 +74,8 @@ async def deliver_orban_optimod(
 
 RDS_DRIVER_HANDLERS: dict[str, RDSDriver] = {
     "uecp_rds_encoders": deliver_uecp,
+    # 2wcom C02 documents UECP over RS-232 and optional TCP/IP (TCP/UDP).
+    "2wcom_c02_rds": deliver_uecp,
     "orban_optimod": deliver_orban_optimod,
 }
 
