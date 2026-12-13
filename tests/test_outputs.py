@@ -174,17 +174,17 @@ class PathfinderCoreOutputTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_sapv2_login_set_existing_slot_and_ack(self):
         result, received = await self._run_server(
-            [b"login successful\\r\\n", b"ACK MemorySlots#0.MemorySlot#NowPlaying $OP=SET\\r\\n"],
+            [b"login successful\r\n", b"ACK MemorySlots#0.MemorySlot#NowPlaying $OP=SET\r\n"],
             {"output_type":"pathfinder_core","transport":"tcp","server_username":"metadata","server_password":"secret","pathfinder_slot":"NowPlaying"},
             {"artist":"Beyoncé","title":"Café"},
         )
         self.assertTrue(result["success"], result["message"])
-        self.assertEqual(received[0], b"LOGIN metadata secret\\r\\n")
-        self.assertEqual(received[1], 'SET MemorySlots#0.MemorySlot#NowPlaying SlotValue="Beyoncé - Café" $ACK\\r\\n'.encode())
+        self.assertEqual(received[0], b"LOGIN metadata secret\r\n")
+        self.assertEqual(received[1], 'SET MemorySlots#0.MemorySlot#NowPlaying SlotValue="Beyoncé - Café" $ACK\r\n'.encode())
 
     async def test_rejects_login_failure_without_sending_set(self):
         result, received = await self._run_server(
-            [b"login failed\\r\\n"],
+            [b"login failed\r\n"],
             {"output_type":"pathfinder_core","transport":"tcp","server_username":"metadata","server_password":"secret","pathfinder_slot":"NowPlaying"},
             {"artist":"Artist","title":"Track"},
         )
