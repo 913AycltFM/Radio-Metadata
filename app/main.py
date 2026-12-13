@@ -684,7 +684,7 @@ class RDSOutput(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     encoder_profile: Literal["uecp_rds_encoders", "2wcom_c02_rds", "aev_evo_rds", "audemat_fmb80_fmb50", "audessence_rds", "breakawayone_rds", "deva_smartgen_rds", "ecreso_rds", "inovonics_rds", "pira_rds", "thimeo_stereotool_rds", "nautel_rds", "omnia9sg", "omnia9xe", "omnia7", "omnia9_rds", "omnia_forza", "omnia_for_nautel", "orban_optimod", "solidyne", "custom_rds_ascii"] = "uecp_rds_encoders"
     station_id: str = Field(default="*", min_length=1, max_length=120)
-    protocol: Literal["uecp", "orban_telnet", "breakawayone_http"] = "uecp"
+    protocol: Literal["uecp", "orban_telnet", "breakawayone_http", "deva_smartgen_ascii"] = "uecp"
     connection_type: Literal["ethernet", "serial_rs232", "usb", "builtin"] | None = None
     transport: Literal["tcp", "udp", "serial"] = "tcp"
     host: str = Field(default="", max_length=253)
@@ -713,13 +713,19 @@ class RDSOutput(BaseModel):
             self.protocol = "breakawayone_http"
             if self.port is None:
                 self.port = 8282
+        elif self.encoder_profile == "deva_smartgen_rds":
+            if self.connection_type is None:
+                self.connection_type = "ethernet"
+            if self.connection_type != "ethernet" or self.transport != "tcp":
+                raise ValueError("Deva SmartGen ASCII control requires Ethernet TCP.")
+            self.protocol = "deva_smartgen_ascii"
         elif self.encoder_profile == "orban_optimod":
             if self.connection_type is None:
                 self.connection_type = "ethernet"
             if self.connection_type != "ethernet" or self.transport != "tcp":
                 raise ValueError("Orban Optimod RDS requires an Ethernet TCP terminal connection.")
             self.protocol = "orban_telnet"
-        elif self.encoder_profile != "breakawayone_rds" and self.protocol != "uecp":
+        elif self.encoder_profile not in {"breakawayone_rds", "deva_smartgen_rds"} and self.protocol != "uecp":
             raise ValueError("The selected RDS encoder profile does not support the configured protocol.")
         if self.connection_type is None:
             self.connection_type = "serial_rs232" if self.transport == "serial" else "ethernet"
