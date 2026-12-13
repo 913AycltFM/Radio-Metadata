@@ -656,6 +656,30 @@ async def deliver_wordpress_plugin(destination: dict[str, Any], metadata: dict[s
         return {"success": False, "status_code": None, "message": f"WordPress delivery failed: {str(exc)[:350]}"}
 
 
+async def deliver_omnia9_streaming(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    """Push formatted now-playing text to the Omnia.9 HTTP metadata parameter."""
+    endpoint = str(destination.get("url") or "").strip()
+    artist = str(metadata.get("artist") or "").strip()
+    title = str(metadata.get("title") or "").strip()
+    if not endpoint:
+        return {"success": False, "status_code": None, "message": "Omnia.9 metadata parameter URL is required."}
+    if not title:
+        return {"success": False, "status_code": None, "message": "Omnia.9 requires a track title; no request was sent."}
+    if not re.fullmatch(r"https?://[^/?#]+/parameter/stream[1-3]/strm_new/metadata_strm/?", endpoint, re.IGNORECASE):
+        return {"success": False, "status_code": None, "message": "Omnia.9 URL must be its HTTP metadata parameter endpoint for stream 1, 2, or 3."}
+    song = f"{artist} - {title}" if artist else title
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0), follow_redirects=False) as client:
+            response = await client.get(endpoint, params={"set": song}, headers={"Accept": "text/plain, */*"})
+        return {
+            "success": response.is_success,
+            "status_code": response.status_code,
+            "message": "Omnia.9 accepted the now-playing update." if response.is_success else f"Omnia.9 returned HTTP {response.status_code}; check the processor address, HTTP access, and selected stream.",
+        }
+    except httpx.HTTPError:
+        return {"success": False, "status_code": None, "message": "Omnia.9 delivery failed due to a network or HTTP transport error."}
+
+
 async def deliver_odr_padenc(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
     """Write a DLS label for ODR-PadEnc and request an immediate file reread."""
     file_path = str(destination.get("file_path") or "").strip()
@@ -704,6 +728,8 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
         return await deliver_iono_fm(destination, metadata)
     if destination.get("output_type") == "wordpress_plugin":
         return await deliver_wordpress_plugin(destination, metadata)
+    if destination.get("output_type") == "omnia9_streaming":
+        return await deliver_omnia9_streaming(destination, metadata)
     if destination.get("output_type") == "odr_padenc_itel":
         if transport != "file":
             return {"success": False, "status_code": None, "message": "ODR-PadEnc currently requires local file delivery to its DLS text file; the ITEL network protocol is not implemented."}
