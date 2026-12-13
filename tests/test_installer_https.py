@@ -49,6 +49,15 @@ class InstallerHttpsTests(unittest.TestCase):
         self.assertIn("will not write through an unexpected link", helper)
         self.assertLess(helper.index("if NGINX_SITE.is_symlink():"), helper.index("NGINX_SITE.write_text(config)"))
 
+    def test_https_helper_reports_file_level_read_only_mount_on_write_failure(self):
+        helper = self.installer.split("cat >/usr/local/sbin/radio-metadata-https <<'HTTPS_HELPER'", 1)[1]
+        helper = helper.split("\nHTTPS_HELPER", 1)[0]
+        self.assertIn('except OSError as exc:', helper)
+        self.assertIn('["findmnt", "-T", str(NGINX_SITE), "-no", "TARGET,FSTYPE,OPTIONS"]', helper)
+        self.assertIn("The Nginx site file itself is on a read-only mount or filesystem", helper)
+        self.assertIn("file-level mount is writable", helper)
+        self.assertLess(helper.index("except OSError as exc:", helper.index("NGINX_SITE.write_text(config)")), helper.index('if not NGINX_ENABLED.is_symlink():', helper.index("NGINX_SITE.write_text(config)")))
+
     def test_dashboard_updater_refreshes_https_helper_for_existing_installs(self):
         updater = self.installer.split("cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'", 1)[1]
         updater = updater.split("\nUPDATER", 1)[0]
