@@ -129,7 +129,7 @@ EOF
 chown -R "${APP_USER}:${APP_USER}" "${APP_DIR}"
 
 # Install a root-owned updater with a narrowly scoped sudo permission.
-cat>/usr/local/sbin/radio-metadata-update <<'UPDATER'
+cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 APP_DIR="/opt/radio-metadata"
