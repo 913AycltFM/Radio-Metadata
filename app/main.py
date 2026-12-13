@@ -54,7 +54,7 @@ from app.metadata.artwork_lookup import lookup_artwork
 from app.inputs.acrcloud import recognize_stream
 from app.inputs.westwoodone import parse_westwoodone_datagram
 from app.auth import admin_exists, create_admin, create_session, delete_session, session_username, verify_admin
-from app.rds.dispatch import build_now_playing_frame
+from app.rds.dispatch import build_now_playing_frame, to_rds_ascii
 from app.rds.rtplus import build_rtplus_preview
 from app.rds.transports import TCPTransport, UDPTransport, SerialTransport
 
@@ -684,7 +684,7 @@ class RDSOutput(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     encoder_profile: Literal["uecp_rds_encoders", "2wcom_c02_rds", "aev_evo_rds", "audemat_fmb80_fmb50", "audessence_rds", "breakawayone_rds", "deva_smartgen_rds", "ecreso_rds", "inovonics_rds", "pira_rds", "thimeo_stereotool_rds", "nautel_rds", "omnia9sg", "omnia9xe", "omnia7", "omnia9_rds", "omnia_forza", "omnia_for_nautel", "orban_optimod", "solidyne", "custom_rds_ascii"] = "uecp_rds_encoders"
     station_id: str = Field(default="*", min_length=1, max_length=120)
-    protocol: Literal["uecp"] = "uecp"
+    protocol: Literal["uecp", "orban_telnet"] = "uecp"
     connection_type: Literal["ethernet", "serial_rs232", "usb", "builtin"] | None = None
     transport: Literal["tcp", "udp", "serial"] = "tcp"
     host: str = Field(default="", max_length=253)
@@ -704,6 +704,14 @@ class RDSOutput(BaseModel):
 
     @model_validator(mode="after")
     def validate_transport(self) -> "RDSOutput":
+        if self.encoder_profile == "orban_optimod":
+            if self.connection_type is None:
+                self.connection_type = "ethernet"
+            if self.connection_type != "ethernet" or self.transport != "tcp":
+                raise ValueError("Orban Optimod RDS requires an Ethernet TCP terminal connection.")
+            self.protocol = "orban_telnet"
+        elif self.protocol != "uecp":
+            raise ValueError("The selected RDS encoder profile does not support the configured protocol.")
         if self.connection_type is None:
             self.connection_type = "serial_rs232" if self.transport == "serial" else "ethernet"
         if self.connection_type == "ethernet" and self.transport not in {"tcp", "udp"}:
@@ -945,6 +953,7 @@ RDS_OUTPUT_PROFILE_TYPES = frozenset({
     "ecreso_rds",
     "inovonics_rds",
     "nautel_rds",
+    "orban_optimod",
     "omnia9_rds",
     "pira_rds",
     "thimeo_stereotool_rds",
@@ -991,7 +1000,6 @@ OUTPUT_PROFILE_TYPES = frozenset({
     "omnia9sg",
     "omnia9xe",
     "orban_opticodec",
-    "orban_optimod",
     "paneda_dab",
     "pathfinder_core",
 
@@ -1257,6 +1265,29 @@ async def dispatch_rds_metadata(metadata: dict[str, Any]) -> None:
         if not destination.get("enabled") or destination.get("station_id", "*") not in {"*", station_id}:
             continue
         selected_profile = destination.get("encoder_profile", "uecp_rds_encoders")
+        if selected_profile == "orban_optimod":
+            try:
+                artist = to_rds_ascii(metadata.get("artist") or "", max_length=256)
+                title = to_rds_ascii(metadata.get("title") or "", max_length=256)
+                if not title:
+                    raise ValueError("Now-playing metadata must include a title before RDS transmission.")
+                text = to_rds_ascii(f"{artist} - {title}" if artist else title, max_length=256)
+                radio_text = text[:128]
+                payload = f"DPS={text}\\r\\nRT={radio_text}\\r\\n".encode("ascii")
+                await TCPTransport(destination["host"], destination["port"]).send(payload)
+                result = {"success": True, "status_code": None,
+                          "message": "Sent Orban Optimod dynamic Program Service and RadioText commands via TCP."}
+            except Exception as exc:
+                result = {"success": False, "status_code": None, "message": str(exc)[:500]}
+            record_output_log(
+                {"id": "rds-" + destination["id"], "name": "RDS: " + destination["name"]},
+                metadata, result, datetime.now(timezone.utc).isoformat(),
+            )
+            if result["success"]:
+                logger.info("Orban Optimod RDS output %s delivered metadata for station %s", destination["name"], station_id)
+            else:
+                logger.warning("Orban Optimod RDS output %s failed for station %s: %s", destination["name"], station_id, result["message"])
+            continue
         if selected_profile != "uecp_rds_encoders":
             result = {
                 "success": False,
