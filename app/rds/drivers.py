@@ -114,12 +114,52 @@ async def deliver_audemat_fmb(
     }
 
 
+async def deliver_breakawayone(
+    destination: dict[str, Any],
+    profile: dict[str, Any],
+    metadata: dict[str, Any],
+    sequence: int,
+) -> dict[str, Any]:
+    """Update BreakawayOne FM-core RadioText through its documented HTTP Access API."""
+    del profile, sequence
+    artist = to_rds_ascii(metadata.get("artist") or "", max_length=300)
+    title = to_rds_ascii(metadata.get("title") or "", max_length=500)
+    if not title:
+        raise ValueError("Now-playing metadata must include a title before RDS transmission.")
+    radio_text = to_rds_ascii(f"{artist} - {title}" if artist else title, max_length=64)
+    core = str(destination.get("fm_core") or "fm1").lower()
+    if core not in {"fm1", "fm2", "fm3", "fm4"}:
+        raise ValueError("BreakawayOne FM core must be fm1, fm2, fm3, or fm4.")
+    host = str(destination.get("host") or "").strip()
+    port = int(destination.get("port") or 8282)
+    if not host or not 1 <= port <= 65535:
+        raise ValueError("BreakawayOne requires a valid HTTP Access host and port.")
+    url = f"http://{host}:{port}/parameter/{core}/misc/rds_rt?{urlencode({'set': radio_text})}"
+
+    def send_request() -> int:
+        request = Request(url, headers={"User-Agent": "Radio-Metadata/1.0"})
+        with urlopen(request, timeout=5) as response:
+            response.read(1)
+            return int(response.status)
+
+    try:
+        status = await asyncio.to_thread(send_request)
+    except (HTTPError, URLError, TimeoutError, OSError) as exc:
+        raise RuntimeError(f"BreakawayOne HTTP Access request failed: {str(exc)[:300]}") from exc
+    return {
+        "success": 200 <= status < 300,
+        "status_code": status,
+        "message": f"Updated BreakawayOne {core.upper()} RadioText over HTTP." if 200 <= status < 300 else f"BreakawayOne returned HTTP {status}.",
+    }
+
+
 RDS_DRIVER_HANDLERS: dict[str, RDSDriver] = {
     "uecp_rds_encoders": deliver_uecp,
     # 2wcom C02 documents UECP over RS-232 and optional TCP/IP (TCP/UDP).
     "2wcom_c02_rds": deliver_uecp,
     # FMB50/FMB80 manual: Artistname= and Songtitle=, CR/LF terminated.
     "audemat_fmb80_fmb50": deliver_audemat_fmb,
+    "breakawayone_rds": deliver_breakawayone,
     "orban_optimod": deliver_orban_optimod,
 }
 
