@@ -148,6 +148,58 @@ class WordPressPluginOutputTests(unittest.TestCase):
         self.assertIn("start time and duration", result["message"])
 
 
+class PathfinderCoreOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def _run_server(self, responses, destination, metadata):
+        received = []
+        async def handler(reader, writer):
+            try:
+                received.append(await reader.readline())
+                writer.write(responses[0])
+                await writer.drain()
+                if len(responses) > 1:
+                    received.append(await reader.readline())
+                    writer.write(responses[1])
+                    await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        server = await asyncio.start_server(handler, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        try:
+            result = await deliver_output({**destination, "host":"127.0.0.1", "port":port, "pathfinder_tls":False}, metadata)
+        finally:
+            server.close()
+            await server.wait_closed()
+        return result, received
+
+    async def test_sapv2_login_set_existing_slot_and_ack(self):
+        result, received = await self._run_server(
+            [b"login successful\\r\\n", b"ACK MemorySlots#0.MemorySlot#NowPlaying $OP=SET\\r\\n"],
+            {"output_type":"pathfinder_core","transport":"tcp","server_username":"metadata","server_password":"secret","pathfinder_slot":"NowPlaying"},
+            {"artist":"Beyoncé","title":"Café"},
+        )
+        self.assertTrue(result["success"], result["message"])
+        self.assertEqual(received[0], b"LOGIN metadata secret\\r\\n")
+        self.assertEqual(received[1], 'SET MemorySlots#0.MemorySlot#NowPlaying SlotValue="Beyoncé - Café" $ACK\\r\\n'.encode())
+
+    async def test_rejects_login_failure_without_sending_set(self):
+        result, received = await self._run_server(
+            [b"login failed\\r\\n"],
+            {"output_type":"pathfinder_core","transport":"tcp","server_username":"metadata","server_password":"secret","pathfinder_slot":"NowPlaying"},
+            {"artist":"Artist","title":"Track"},
+        )
+        self.assertFalse(result["success"])
+        self.assertEqual(len(received), 1)
+
+    async def test_rejects_missing_title_before_connecting(self):
+        result = await deliver_output(
+            {"output_type":"pathfinder_core","transport":"tcp","host":"127.0.0.1","port":1,
+             "server_username":"metadata","server_password":"secret","pathfinder_slot":"NowPlaying","pathfinder_tls":False},
+            {"artist":"Artist","title":""})
+        self.assertFalse(result["success"])
+        self.assertIn("title", result["message"])
+
+
 class OutputTemplateTests(unittest.TestCase):
     def test_default_template_renders_valid_json_and_escapes_quotes(self):
         metadata = {
@@ -934,6 +986,10 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
                         name="Profile test", output_type=profile, transport="http", method="GET",
                         url="http://192.0.2.10:7380/parameter/stream1/strm_new/metadata_strm",
                     )
+                elif profile == "pathfinder_core":
+                    item = OutputCreate(name="Profile test", output_type=profile, transport="tcp",
+                        host="127.0.0.1", port=9602, server_username="metadata",
+                        server_password="secret", pathfinder_slot="NowPlaying", pathfinder_tls=True)
                 elif profile == "orban_opticodec":
                     item = OutputCreate(name="Profile test", output_type=profile,
                         transport="tcp", host="127.0.0.1", port=21100)
