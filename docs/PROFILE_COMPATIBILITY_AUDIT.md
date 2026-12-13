@@ -52,8 +52,14 @@ A profile is considered verified only after the applicable checks below are comp
 - [ ] Audit every input profile's configuration fields, parser/handler, worker lifecycle, and error paths.
 - [ ] Audit every general output profile's adapter or generic transport, payload, and failure handling.
 - [ ] Audit every RDS driver's protocol, transport restrictions, and failure handling.
-- [ ] Add or strengthen automated regression tests for uncovered paths.
+- [x] Add regression coverage that all 24 planned general outputs fail closed without sending data.
+- [x] Add regression coverage that all 16 planned RDS profiles fail closed without invoking a transport.
+- [ ] Add or strengthen automated regression tests for remaining uncovered success, configuration, and failure paths.
 - [ ] Perform live integration tests where access to the corresponding system or hardware is available.
+
+## Latest CI result
+
+The audit branch pull request passed GitHub Actions run 1608: **766 tests passed**, including the dashboard JavaScript syntax check. This confirms the automated regression suite only; live vendor and hardware tests remain outstanding.
 
 ## Important reporting rule
 
