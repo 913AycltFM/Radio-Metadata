@@ -47,6 +47,42 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         record.assert_called_once()
         self.assertTrue(record.call_args.args[2]["success"])
 
+    async def test_dispatch_sends_orban_optimod_dynamic_ps_and_radio_text(self):
+        output = {
+            "id": "orban-main", "name": "Main Orban", "station_id": "main",
+            "encoder_profile": "orban_optimod", "protocol": "orban_telnet",
+            "transport": "tcp", "host": "127.0.0.1", "port": 23, "enabled": True,
+        }
+        sender = AsyncMock()
+        transport = Mock()
+        transport.send = sender
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch.object(main, "TCPTransport", return_value=transport),
+            patch.object(main, "record_output_log") as record,
+        ):
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Beyoncé", "title": "Café"})
+        sender.assert_awaited_once_with(b"DPS=Beyonce - Cafe\\r\\nRT=Beyonce - Cafe\\r\\n")
+        record.assert_called_once()
+        self.assertTrue(record.call_args.args[2]["success"])
+
+    async def test_orban_optimod_rejects_missing_title_without_sending(self):
+        output = {
+            "id": "orban-main", "name": "Main Orban", "station_id": "main",
+            "encoder_profile": "orban_optimod", "protocol": "orban_telnet",
+            "transport": "tcp", "host": "127.0.0.1", "port": 23, "enabled": True,
+        }
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch.object(main, "TCPTransport") as sender,
+            patch.object(main, "record_output_log") as record,
+        ):
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": ""})
+        sender.assert_not_called()
+        self.assertFalse(record.call_args.args[2]["success"])
+
     async def test_dispatch_fails_closed_for_unverified_vendor_profile(self):
         output = {
             "id": "vendor-encoder", "name": "Vendor encoder", "station_id": "main",
