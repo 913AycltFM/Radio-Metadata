@@ -193,7 +193,6 @@ RDS_DRIVER_HANDLERS: dict[str, RDSDriver] = {
     # FMB50/FMB80 manual: Artistname= and Songtitle=, CR/LF terminated.
     "audemat_fmb80_fmb50": deliver_audemat_fmb,
     "breakawayone_rds": deliver_breakawayone,
-    "deva_smartgen_rds": deliver_deva_smartgen,
     "orban_optimod": deliver_orban_optimod,
 }
 
