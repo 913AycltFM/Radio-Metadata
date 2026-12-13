@@ -1,8 +1,8 @@
 # Profile Compatibility Audit
 
 **Release track:** 1.0.0-alpha.3  
-**Audit branch:** audit/profile-compatibility  
-**Baseline:** main at the time this audit branch was created
+**Working branch:** main  
+**Initial audit baseline:** main after PR #5 merge (`dc46f96`)
 
 This document tracks profile-by-profile compatibility work. A profile being present in a dropdown or accepted by the API does not, by itself, mean its vendor protocol is implemented or that a real device has been tested.
 
@@ -50,6 +50,9 @@ A profile is considered verified only after the applicable checks below are comp
 - [x] General output backend-to-UI profile parity (46/46).
 - [x] RDS profiles remain separate from General Output Systems (21/21).
 - [ ] Audit every input profile's configuration fields, parser/handler, worker lifecycle, and error paths.
+- [x] Inventory all 58 input types by ingestion mode: 40 polling and 18 push/listener-based; WideOrbit supports both file polling and TCP push.
+- [x] Add a fail-closed guard and regression test for unknown or stale input connector types.
+- [x] Add a fail-closed guard and regression test for unknown named General Output profiles while preserving generic transport-only delivery.
 - [ ] Audit every general output profile's adapter or generic transport, payload, and failure handling.
 - [ ] Audit every RDS driver's protocol, transport restrictions, and failure handling.
 - [x] Add regression coverage that all 24 planned general outputs fail closed without sending data.
