@@ -75,7 +75,7 @@ _GENERAL_PROFILES = (
 _RDS_PROFILES = (
     ("2wcom_c02_rds", "2wcom C02 RDS Encoder", "tcp", "implemented"),
     ("aev_evo_rds", "AEV Evo RDS Encoder (SNMP)", "http", "planned"),
-    ("audemat_fmb80_fmb50", "Audemat FMB80 & FMB50", "tcp", "planned"),
+    ("audemat_fmb80_fmb50", "Audemat FMB80 & FMB50", "udp", "implemented"),
     ("audessence_rds", "Audessence RDS Encoder", "tcp", "planned"),
     ("breakawayone_rds", "BreakawayOne RDS Encoder", "tcp", "planned"),
     ("custom_rds_ascii", "Custom RDS ASCII Output", "tcp", "planned"),
