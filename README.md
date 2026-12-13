@@ -93,7 +93,7 @@ HTTPS requires a public DNS domain name; do not enter a bare IP address. If HTTP
 
 ## Input connectors
 
-Radio Metadata currently includes **51 input connector choices**, listed alphabetically:
+The dashboard accepts **58 input profile types**: 51 dedicated connector choices listed below, plus six configurable vendor-profile types and one legacy generic vendor-profile selector.
 
 1. **ACRCloud** — music fingerprinting from captured audio.
 2. **AerOn Studio** — configurable XML OnAir export file.
@@ -147,6 +147,8 @@ Radio Metadata currently includes **51 input connector choices**, listed alphabe
 50. **Zeno.FM** — live now-playing metadata through Zeno's Server-Sent Events subscription API.
 51. **Zenon Media** — Nowplaying Playlist Export using authenticated XML Web POST with configurable item and field paths.
 
+The six configurable vendor-profile types are **Arrakis APEX, Dalet Galaxy, Genesys, iAutomate Radio, Live365, and Radio.Cloud**. They use station-configured file, HTTP/HTTPS, or TCP transports with field mapping; they are not native vendor-specific protocol implementations. The dashboard also retains a **Legacy vendor profile** selector for existing configurations. These seven profile types bring the accepted total to 58.
+
 Connector availability means the application contains an input implementation; it does **not** imply vendor certification or live interoperability testing. Where live vendor testing has not been performed, automated tests use representative fixtures and the setup guide describes the expected input format. File-based inputs must be readable by the Radio Metadata service account; for Windows playout systems feeding a Linux server, this commonly requires a shared folder mounted on the server.
 
 Dedicated setup guides:
@@ -194,7 +196,7 @@ Generic HTTP, file, TCP, RSS/Atom, and Icecast inputs are configured directly in
 
 **Arrakis APEX compatibility research:** MetaRadio lists APEX as a supported input, but neither its March 2026 release note nor Arrakis's public APEX manual describes the external now-playing transport or payload. Arrakis's documented legacy XML/text formats apply to New~Wave, Digilink-Xtreme, and Digilink-HD; they must not be assumed to work with APEX. See [Arrakis APEX research](docs/ARRAKIS_APEX.md). APEX-specific instructions or a real output sample are required before adding a native connector.
 
-**iAutomate Radio compatibility research:** MetaRadio's January 2019 release note confirms historical support for iAutomate Radio, but does not describe its transport, file format, API, authentication, or payload. Do not confuse this radio-automation product with unrelated IT-operations products also named iAutomate. See [iAutomate Radio research](docs/IAUTOMATE_RADIO.md); vendor setup instructions or a real sample/export are required before adding a native connector.\n\n**Radio.Cloud compatibility research:** MetaRadio lists Radio.Cloud as an input, but the publicly accessible vendor material located so far does not document a supported metadata export format, endpoint, authentication method, or push protocol for a third-party receiver. Radio.Cloud is therefore still a compatibility target and is not included among the 51 input connector choices. We will add a dedicated connector only after the vendor interface or a real sample feed is available; we will not guess at a private API.
+**iAutomate Radio compatibility research:** MetaRadio's January 2019 release note confirms historical support for iAutomate Radio, but does not describe its transport, file format, API, authentication, or payload. Do not confuse this radio-automation product with unrelated IT-operations products also named iAutomate. See [iAutomate Radio research](docs/IAUTOMATE_RADIO.md); vendor setup instructions or a real sample/export are required before adding a native connector.\n\n**Radio.Cloud compatibility research:** Radio.Cloud is available in Radio Metadata through the configurable vendor-profile transport (file, HTTP/HTTPS, or TCP with field mapping). The publicly accessible vendor material located so far does not document a vendor-native metadata interface for a third-party receiver, so this profile must not be described as a native Radio.Cloud integration. A vendor setup guide or real sample feed is still required before adding a dedicated native connector; we will not guess at a private API.
 
 **Xdevel X-Automation research:** Xdevel documents an Xautomation-to-Xuploader IP/port connection that sends Artist - Title metadata, but does not publish the TCP framing or raw payload format. The candidate TCP input is available, but vendor-specific framing and payload compatibility remain unverified until a representative capture or vendor specification is available. See [Xdevel X-Automation research](docs/XDEVEL_XAUTOMATION.md).
 
