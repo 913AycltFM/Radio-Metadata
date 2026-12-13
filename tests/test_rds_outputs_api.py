@@ -54,14 +54,29 @@ class RDSOutputAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(expected), set(RDS_OUTPUT_PROFILE_TYPES))
         self.assertFalse(OUTPUT_PROFILE_TYPES & RDS_OUTPUT_PROFILE_TYPES)
         for profile in expected:
-            item = main.RDSOutput(name="Encoder", encoder_profile=profile, transport="tcp",
+            transport = "udp" if profile == "audemat_fmb80_fmb50" else "tcp"
+            item = main.RDSOutput(name="Encoder", encoder_profile=profile, transport=transport,
                 host="127.0.0.1", port=10001)
             self.assertEqual(item.encoder_profile, profile)
+            if profile == "audemat_fmb80_fmb50":
+                self.assertEqual(item.protocol, "audemat_ascii")
             with self.assertRaises(ValueError):
                 main.OutputCreate(name="Wrong section", output_type=profile)
         with self.assertRaises(Exception):
             main.RDSOutput(name="Encoder", encoder_profile="unknown_vendor", transport="tcp",
                 host="127.0.0.1", port=10001)
+
+    async def test_audemat_defaults_to_udp_ascii_and_rejects_tcp(self):
+        item = main.RDSOutput(name="Audemat FMB80", encoder_profile="audemat_fmb80_fmb50")
+        self.assertEqual(item.transport, "udp")
+        self.assertEqual(item.connection_type, "ethernet")
+        self.assertEqual(item.protocol, "audemat_ascii")
+        serial = main.RDSOutput(name="Audemat serial", encoder_profile="audemat_fmb80_fmb50",
+            transport="serial", serial_port="/dev/ttyS0")
+        self.assertEqual(serial.connection_type, "serial_rs232")
+        with self.assertRaisesRegex(ValueError, "requires UDP Ethernet or a serial interface"):
+            main.RDSOutput(name="Audemat TCP", encoder_profile="audemat_fmb80_fmb50",
+                transport="tcp", host="127.0.0.1", port=5001)
 
     async def test_orban_optimod_requires_tcp_terminal_and_sets_protocol(self):
         item = main.RDSOutput(name="Orban Optimod", encoder_profile="orban_optimod",
