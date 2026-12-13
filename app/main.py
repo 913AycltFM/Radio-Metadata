@@ -1081,6 +1081,8 @@ class OutputCreate(BaseModel):
     append_newline: bool = True
     server_username: str = Field(default="admin", max_length=300)
     server_password: str = Field(default="", max_length=2048)
+    pathfinder_slot: str = Field(default="", max_length=80)
+    pathfinder_tls: bool = True
     mount: str = Field(default="", max_length=255)
     stream_id: int = Field(default=1, ge=1, le=10000)
     content_type: Literal["application/json", "text/plain", "application/x-www-form-urlencoded", "application/xml", "text/xml", "text/html"] = "application/json"
@@ -1160,6 +1162,19 @@ class OutputCreate(BaseModel):
                 raise ValueError("Enter a valid IANA timezone, such as America/Chicago.")
         if self.transport in {"icecast", "shoutcast"}:
             self.url = self.server_url.strip()
+        if self.output_type == "pathfinder_core":
+            if self.transport != "tcp":
+                raise ValueError("Pathfinder Core requires SapV2 over TCP.")
+            if not self.host.strip():
+                raise ValueError("Enter the Pathfinder Core host name or IP address.")
+            if not self.server_username.strip() or not self.server_password:
+                raise ValueError("Pathfinder Core requires a SapV2 username and password.")
+            if any(char.isspace() for char in self.server_username) or any(char.isspace() for char in self.server_password):
+                raise ValueError("SapV2 username and password cannot contain whitespace.")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", self.pathfinder_slot.strip()):
+                raise ValueError("Enter the existing Memory Slot name using letters, numbers, underscores, or hyphens.")
+            if self.port is None:
+                self.port = 9602 if self.pathfinder_tls else 9600
         if self.output_type == "orban_opticodec" and self.transport != "tcp":
             raise ValueError("Orban Opticodec-PC requires TCP/IP delivery. Configure the encoder as a TCP server and allow this server's IP address.")
         if self.output_type == "omnia9_streaming":
@@ -7267,11 +7282,14 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="A Radioplayer ingest password is required.")
     if item.output_type == "spinitron" and not item.spinitron_api_key:
         raise HTTPException(status_code=422, detail="A Spinitron station API key is required.")
+    if item.output_type == "pathfinder_core" and not item.server_password:
+        raise HTTPException(status_code=422, detail="A Pathfinder SapV2 password is required.")
     payload = output_payload(item)
     if any(existing["id"] == payload["id"] for existing in list_outputs()):
         payload["id"] = f"{payload['id']}-{uuid4().hex[:6]}"
     saved = save_output(payload)
     saved.pop("server_password", None)
+    saved["pathfinder_password_configured"] = bool(payload.get("server_password"))
     saved.pop("cadence_client_secret", None)
     saved.pop("ftp_password", None)
     saved["ftp_password_configured"] = bool(payload.get("ftp_password"))
@@ -7335,8 +7353,13 @@ async def update_output(output_id: str, item: OutputCreate) -> dict[str, Any]:
         payload["spinitron_api_key"] = payload.get("spinitron_api_key") or existing.get("spinitron_api_key", "")
         if not payload["spinitron_api_key"]:
             raise HTTPException(status_code=422, detail="A Spinitron station API key is required.")
+    if item.output_type == "pathfinder_core":
+        payload["server_password"] = payload.get("server_password") or existing.get("server_password", "")
+        if not payload["server_password"]:
+            raise HTTPException(status_code=422, detail="A Pathfinder SapV2 password is required.")
     saved = save_output(payload)
     saved.pop("server_password", None)
+    saved["pathfinder_password_configured"] = bool(payload.get("server_password"))
     saved.pop("cadence_client_secret", None)
     saved.pop("wordpress_station_key", None)
     saved.pop("tunein_partner_key", None)
