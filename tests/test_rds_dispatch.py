@@ -8,6 +8,7 @@ from app.database import get_rds_output, initialize_database, save_rds_output
 from app.rds.dispatch import build_now_playing_frame, to_rds_ascii
 from app.rds.mec import build_ps_element, build_rt_element
 from app.rds.uecp import decode_frame
+from app.output_registry import RDS_OUTPUT_PROFILES
 
 
 class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
@@ -246,6 +247,44 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         ):
             await main.dispatch_rds_metadata({"id": "main", "artist": "A", "title": "B"})
             sender.assert_not_called()
+
+
+    async def test_every_planned_rds_profile_fails_closed_without_transport(self):
+        planned = {
+            profile_id for profile_id, profile in RDS_OUTPUT_PROFILES.items()
+            if profile.adapter_status == "planned"
+        }
+        self.assertEqual(len(planned), 16)
+        for profile_id in sorted(planned):
+            output = {
+                "id": "planned-" + profile_id,
+                "name": profile_id,
+                "station_id": "main",
+                "encoder_profile": profile_id,
+                "transport": "tcp",
+                "host": "127.0.0.1",
+                "port": 10001,
+                "enabled": True,
+            }
+            with (
+                self.subTest(profile=profile_id),
+                patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+                patch.object(main, "list_rds_outputs", return_value=[output]),
+                patch("app.rds.drivers.TCPTransport") as tcp_sender,
+                patch("app.rds.drivers.UDPTransport") as udp_sender,
+                patch("app.rds.drivers.SerialTransport") as serial_sender,
+                patch("app.rds.drivers.urlopen") as http_sender,
+                patch.object(main, "record_output_log") as record,
+            ):
+                await main.dispatch_rds_metadata({"id": "main", "artist": "Test Artist", "title": "Test Track"})
+                tcp_sender.assert_not_called()
+                udp_sender.assert_not_called()
+                serial_sender.assert_not_called()
+                http_sender.assert_not_called()
+                record.assert_called_once()
+                result = record.call_args.args[2]
+                self.assertFalse(result["success"])
+                self.assertIn("No data was sent", result["message"])
 
 
 class RDSOutputDatabaseTests(unittest.TestCase):
