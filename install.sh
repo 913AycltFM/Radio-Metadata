@@ -290,6 +290,7 @@ import re
 import shutil
 import socket
 import subprocess
+import tempfile
 import sys
 from pathlib import Path
 
@@ -386,6 +387,21 @@ def main():
     deps = run(["apt-get", "install", "-y", "nginx", "certbot", "python3-certbot-nginx"], timeout=240)
     if deps.returncode:
         emit(False, "Could not install Nginx and Certbot. Check the server package manager.")
+        return 1
+    # Test the actual Nginx configuration directory before changing app or
+    # web-server settings. A read-only host/container mount cannot be fixed by
+    # sudo or by changing this service's systemd sandbox.
+    try:
+        probe_fd, probe_name = tempfile.mkstemp(prefix=".radio-metadata-write-test-", dir=str(NGINX_SITE.parent))
+        os.close(probe_fd)
+        os.unlink(probe_name)
+    except OSError as exc:
+        mount = run(["findmnt", "-T", str(NGINX_SITE.parent), "-no", "TARGET,FSTYPE,OPTIONS"], timeout=10)
+        mount_details = mount.stdout.strip() or "mount details unavailable"
+        if getattr(exc, "errno", None) == 30 or ",ro" in mount_details or mount_details.endswith(" ro"):
+            emit(False, "The server's /etc/nginx filesystem is mounted read-only, so Radio Metadata cannot create its Nginx site configuration. This is a host or container storage setting, not a DNS or certificate problem. Make /etc/nginx writable for this server, then retry. Mount: " + mount_details)
+        else:
+            emit(False, "Radio Metadata cannot write to the Nginx configuration directory. Check the server's filesystem permissions and mount settings. Details: " + str(exc)[:200] + ". Mount: " + mount_details)
         return 1
     env_file = APP_DIR / ".env"
     port = "8000"
