@@ -684,13 +684,14 @@ class RDSOutput(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     encoder_profile: Literal["uecp_rds_encoders", "2wcom_c02_rds", "aev_evo_rds", "audemat_fmb80_fmb50", "audessence_rds", "breakawayone_rds", "deva_smartgen_rds", "ecreso_rds", "inovonics_rds", "pira_rds", "thimeo_stereotool_rds", "nautel_rds", "omnia9sg", "omnia9xe", "omnia7", "omnia9_rds", "omnia_forza", "omnia_for_nautel", "orban_optimod", "solidyne", "custom_rds_ascii"] = "uecp_rds_encoders"
     station_id: str = Field(default="*", min_length=1, max_length=120)
-    protocol: Literal["uecp", "orban_telnet"] = "uecp"
+    protocol: Literal["uecp", "orban_telnet", "breakawayone_http"] = "uecp"
     connection_type: Literal["ethernet", "serial_rs232", "usb", "builtin"] | None = None
     transport: Literal["tcp", "udp", "serial"] = "tcp"
     host: str = Field(default="", max_length=253)
     port: int | None = Field(default=None, ge=1, le=65535)
     serial_port: str = Field(default="", max_length=255)
     baud_rate: int = Field(default=9600, ge=300, le=921600)
+    fm_core: Literal["fm1", "fm2", "fm3", "fm4"] = "fm1"
     site_address: int = Field(default=0, ge=0, le=1023)
     encoder_address: int = Field(default=0, ge=0, le=63)
     enabled: bool = False
@@ -704,13 +705,21 @@ class RDSOutput(BaseModel):
 
     @model_validator(mode="after")
     def validate_transport(self) -> "RDSOutput":
-        if self.encoder_profile == "orban_optimod":
+        if self.encoder_profile == "breakawayone_rds":
+            if self.connection_type is None:
+                self.connection_type = "ethernet"
+            if self.connection_type != "ethernet" or self.transport != "tcp":
+                raise ValueError("BreakawayOne RDS requires Ethernet HTTP Access.")
+            self.protocol = "breakawayone_http"
+            if self.port is None:
+                self.port = 8282
+        elif self.encoder_profile == "orban_optimod":
             if self.connection_type is None:
                 self.connection_type = "ethernet"
             if self.connection_type != "ethernet" or self.transport != "tcp":
                 raise ValueError("Orban Optimod RDS requires an Ethernet TCP terminal connection.")
             self.protocol = "orban_telnet"
-        elif self.protocol != "uecp":
+        elif self.encoder_profile != "breakawayone_rds" and self.protocol != "uecp":
             raise ValueError("The selected RDS encoder profile does not support the configured protocol.")
         if self.connection_type is None:
             self.connection_type = "serial_rs232" if self.transport == "serial" else "ethernet"
