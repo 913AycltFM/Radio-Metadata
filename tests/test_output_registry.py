@@ -6,6 +6,8 @@ from app.output_registry import (
     RDS_OUTPUT_PROFILES,
     RDS_OUTPUT_PROFILE_TYPES,
 )
+from app.outputs import OUTPUT_ADAPTERS
+from app.rds.drivers import RDS_DRIVER_HANDLERS
 
 
 class OutputRegistryTests(unittest.TestCase):
@@ -39,6 +41,28 @@ class OutputRegistryTests(unittest.TestCase):
             if profile_id not in {"uecp_rds_encoders", "2wcom_c02_rds", "audemat_fmb80_fmb50", "breakawayone_rds", "orban_optimod"}:
                 with self.subTest(profile_id=profile_id):
                     self.assertEqual(profile.adapter_status, "planned")
+
+    def test_implemented_general_profiles_have_a_delivery_handler(self):
+        explicit_handlers = {
+            "npr_composer_playlist",
+            "odr_padenc_itel",
+            "orban_opticodec",
+            "streams",
+            "track_history_xml_html",
+        }
+        registered = set(OUTPUT_ADAPTERS.profile_ids()) | explicit_handlers
+        implemented = {
+            profile_id for profile_id, profile in OUTPUT_PROFILES.items()
+            if profile.adapter_status == "implemented"
+        }
+        self.assertEqual(implemented, registered)
+
+    def test_implemented_rds_profiles_have_a_registered_driver(self):
+        implemented = {
+            profile_id for profile_id, profile in RDS_OUTPUT_PROFILES.items()
+            if profile.adapter_status == "implemented"
+        }
+        self.assertEqual(implemented, set(RDS_DRIVER_HANDLERS))
 
     def test_unimplemented_vendor_profiles_are_not_marked_implemented(self):
         planned_profiles = {
