@@ -106,6 +106,41 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((frame.site_address, frame.encoder_address, frame.sequence), (12, 4, 0))
         self.assertTrue(record.call_args.args[2]["success"])
 
+    async def test_dispatch_sends_audemat_fmb_ascii_metadata_over_udp(self):
+        output = {
+            "id": "audemat-main", "name": "Audemat FMB80", "station_id": "main",
+            "encoder_profile": "audemat_fmb80_fmb50", "protocol": "ascii",
+            "transport": "udp", "host": "127.0.0.1", "port": 5001, "enabled": True,
+        }
+        sender = AsyncMock()
+        transport = Mock()
+        transport.send = sender
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.UDPTransport", return_value=transport),
+            patch.object(main, "record_output_log") as record,
+        ):
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Beyoncé", "title": "Café"})
+        sender.assert_awaited_once_with(b"Artistname=Be\\" + b"yonce\\r\\nSongtitle=Cafe\\r\\n")
+        self.assertTrue(record.call_args.args[2]["success"])
+
+    async def test_audemat_fmb_rejects_missing_title_without_sending(self):
+        output = {
+            "id": "audemat-main", "name": "Audemat FMB80", "station_id": "main",
+            "encoder_profile": "audemat_fmb80_fmb50", "protocol": "ascii",
+            "transport": "udp", "host": "127.0.0.1", "port": 5001, "enabled": True,
+        }
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.UDPTransport") as sender,
+            patch.object(main, "record_output_log") as record,
+        ):
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": ""})
+        sender.assert_not_called()
+        self.assertFalse(record.call_args.args[2]["success"])
+
     async def test_dispatch_fails_closed_for_unverified_vendor_profile(self):
         output = {
             "id": "vendor-encoder", "name": "Vendor encoder", "station_id": "main",
