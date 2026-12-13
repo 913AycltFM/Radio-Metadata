@@ -464,7 +464,16 @@ server {{
     if NGINX_ENABLED.is_symlink() and NGINX_ENABLED.resolve() != NGINX_SITE:
         emit(False, "The enabled Radio Metadata Nginx link points to a different site; refusing to replace it.")
         return 1
-    NGINX_SITE.write_text(config)
+    try:
+        NGINX_SITE.write_text(config)
+    except OSError as exc:
+        mount = run(["findmnt", "-T", str(NGINX_SITE), "-no", "TARGET,FSTYPE,OPTIONS"], timeout=10)
+        mount_details = mount.stdout.strip() or "mount details unavailable"
+        if getattr(exc, "errno", None) == 30 or ",ro" in mount_details or mount_details.endswith(" ro"):
+            emit(False, "The Nginx site file itself is on a read-only mount or filesystem, even though its parent directory passed the write test. Radio Metadata cannot replace /etc/nginx/sites-available/radio-metadata until that file-level mount is writable. This is a host or container storage setting, not a DNS or certificate problem. Mount: " + mount_details)
+        else:
+            emit(False, "Radio Metadata could not write its Nginx site configuration. Check the file and mount permissions. Details: " + str(exc)[:200] + ". Mount: " + mount_details)
+        return 1
     if not NGINX_ENABLED.is_symlink():
         NGINX_ENABLED.symlink_to(NGINX_SITE)
     test = run(["nginx", "-t"], timeout=20)
