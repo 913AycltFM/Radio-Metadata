@@ -58,6 +58,14 @@ class RDSOutputAPITests(unittest.IsolatedAsyncioTestCase):
             main.RDSOutput(name="Encoder", encoder_profile="unknown_vendor", transport="tcp",
                 host="127.0.0.1", port=10001)
 
+    async def test_orban_optimod_requires_tcp_terminal_and_sets_protocol(self):
+        item = main.RDSOutput(name="Orban Optimod", encoder_profile="orban_optimod",
+            transport="tcp", host="192.0.2.10", port=23)
+        self.assertEqual(item.protocol, "orban_telnet")
+        with self.assertRaisesRegex(ValueError, "Ethernet TCP"):
+            main.RDSOutput(name="Orban Optimod", encoder_profile="orban_optimod",
+                transport="udp", host="192.0.2.10", port=23)
+
     async def test_all_connection_types_validate(self):
         main.RDSOutput(name="Ethernet", connection_type="ethernet", transport="tcp", host="127.0.0.1", port=10001)
         main.RDSOutput(name="RS-232", connection_type="serial_rs232", transport="serial", serial_port="/dev/ttyS0")
