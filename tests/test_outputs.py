@@ -11,6 +11,21 @@ from app.outputs import DEFAULT_TEMPLATE, deliver_output, render_template
 from app.main import OutputCreate
 
 
+class PlannedOutputProfileTests(unittest.IsolatedAsyncioTestCase):
+    async def test_planned_vendor_profile_fails_closed_without_http_request(self):
+        with patch("app.outputs.httpx.AsyncClient") as client:
+            result = await deliver_output({
+                "output_type": "all_in_media_radio_app_api",
+                "transport": "http",
+                "method": "POST",
+                "url": "https://example.invalid/metadata",
+            }, {"artist": "Test Artist", "title": "Test Track"})
+        client.assert_not_called()
+        self.assertFalse(result["success"])
+        self.assertIn("not implemented yet", result["message"])
+        self.assertIn("No data was sent", result["message"])
+
+
 class ODRPadEncOutputTests(unittest.TestCase):
     def test_odr_padenc_writes_dls_and_requests_immediate_reread(self):
         with tempfile.TemporaryDirectory() as directory:
