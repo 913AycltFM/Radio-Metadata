@@ -27,6 +27,7 @@ class InstallerHttpsTests(unittest.TestCase):
         self.assertIn('"--property=ProtectSystem=no"', helper)
         self.assertIn('"--property=ProtectHome=no"', helper)
         self.assertIn('"--property=PrivateMounts=no"', helper)
+        self.assertIn('"--property=ReadWritePaths=/etc/nginx /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/cache/letsencrypt /opt/radio-metadata"', helper)
         self.assertIn('if os.environ.get("RADIO_METADATA_HTTPS_HOST_RUN") == "1":', helper)
         self.assertIn('"/usr/local/sbin/radio-metadata-https", *sys.argv[1:]', helper)
 
