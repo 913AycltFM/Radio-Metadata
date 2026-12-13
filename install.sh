@@ -239,7 +239,7 @@ fi
 sed -n "/^cat >\/usr\/local\/sbin\/radio-metadata-https <<'HTTPS_HELPER'$/,/^HTTPS_HELPER$/p" "$APP_DIR/install.sh" | sed '1d;$d' >/usr/local/sbin/radio-metadata-https
 chown root:root /usr/local/sbin/radio-metadata-https
 chmod 750 /usr/local/sbin/radio-metadata-https
-printf '%s\\n' 'radiometa ALL=(root) NOPASSWD: /usr/local/sbin/radio-metadata-https *' >/etc/sudoers.d/radio-metadata-https
+printf '%s\n' 'radiometa ALL=(root) NOPASSWD: /usr/local/sbin/radio-metadata-https *' >/etc/sudoers.d/radio-metadata-https
 chmod 440 /etc/sudoers.d/radio-metadata-https
 visudo -cf /etc/sudoers.d/radio-metadata-https
 
