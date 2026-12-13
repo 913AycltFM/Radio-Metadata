@@ -388,6 +388,15 @@ def main():
     if deps.returncode:
         emit(False, "Could not install Nginx and Certbot. Check the server package manager.")
         return 1
+    # Do not follow an unexpected symlink at the managed site-file path.
+    # The directory probe alone cannot detect a symlink whose target lives on
+    # a different, read-only mount; write_text() would follow that target.
+    if NGINX_SITE.is_symlink():
+        target = NGINX_SITE.resolve(strict=False)
+        mount = run(["findmnt", "-T", str(target.parent), "-no", "TARGET,FSTYPE,OPTIONS"], timeout=10)
+        mount_details = mount.stdout.strip() or "mount details unavailable"
+        emit(False, "The Radio Metadata Nginx site path is a symbolic link to " + str(target) + ". The helper will not write through an unexpected link. Check that link and its target, then retry. Target mount: " + mount_details)
+        return 1
     # Test the actual Nginx configuration directory before changing app or
     # web-server settings. A read-only host/container mount cannot be fixed by
     # sudo or by changing this service's systemd sandbox.
