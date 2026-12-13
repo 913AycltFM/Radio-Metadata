@@ -19,6 +19,14 @@ class InstallerHttpsTests(unittest.TestCase):
             self.installer,
         )
 
+    def test_https_helper_escapes_the_app_systemd_mount_namespace(self):
+        helper = self.installer.split("cat >/usr/local/sbin/radio-metadata-https <<'HTTPS_HELPER'", 1)[1]
+        helper = helper.split("\\nHTTPS_HELPER", 1)[0]
+        self.assertIn('"systemd-run", "--wait", "--pipe", "--collect"', helper)
+        self.assertIn('"--setenv=RADIO_METADATA_HTTPS_HOST_RUN=1"', helper)
+        self.assertIn('if os.environ.get("RADIO_METADATA_HTTPS_HOST_RUN") == "1":', helper)
+        self.assertIn('"/usr/local/sbin/radio-metadata-https", *sys.argv[1:]', helper)
+
     def test_installer_shell_syntax(self):
         result = subprocess.run(["bash", "-n", str(Path(__file__).resolve().parents[1] / "install.sh")], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
