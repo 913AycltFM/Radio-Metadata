@@ -34,7 +34,7 @@ class ProfileUiParityTests(unittest.TestCase):
         self.assertEqual(frontend, set(RDS_OUTPUT_PROFILES))
 
     def test_general_output_transport_defaults_match_registry(self):
-        match = re.search(r"const profileTransports=\\{([^}]+)\\};", self.app_js)
+        match = re.search(r"const profileTransports=\{([^}]+)\};", self.app_js)
         self.assertIsNotNone(match, "General output profile transport map is missing.")
         frontend = dict(re.findall(r'([a-z0-9_]+):"([^"]+)"', match.group(1)))
         backend = {key: profile.default_transport for key, profile in OUTPUT_PROFILES.items()}
