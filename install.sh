@@ -129,7 +129,7 @@ EOF
 chown -R "${APP_USER}:${APP_USER}" "${APP_DIR}"
 
 # Install a root-owned updater with a narrowly scoped sudo permission.
-cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'
+cat>/usr/local/sbin/radio-metadata-update <<'UPDATER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 APP_DIR="/opt/radio-metadata"
@@ -231,12 +231,12 @@ chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 # Refresh the privileged HTTPS helper as part of the normal dashboard updater.
 # Existing installations must receive this helper fix without rerunning the
 # installer or asking the operator to use terminal commands.
-HTTPS_MARKER="cat >/usr/local/sbin/radio-metadata-https <<'HTTPS_HELPER'"
+HTTPS_MARKER="cat>/usr/local/sbin/radio-metadata-https <<'HTTPS_HELPER'"
 if ! grep -Fq "$HTTPS_MARKER" "$APP_DIR/install.sh"; then
   echo "ERROR: HTTPS helper source is missing from the updated installer."
   false
 fi
-sed -n "/^cat >\/usr\/local\/sbin\/radio-metadata-https <<'HTTPS_HELPER'$/,/^HTTPS_HELPER$/p" "$APP_DIR/install.sh" | sed '1d;$d' >/usr/local/sbin/radio-metadata-https
+sed -n "/^cat>\/usr\/local\/sbin\/radio-metadata-https <<'HTTPS_HELPER'$/,/^HTTPS_HELPER$/p" "$APP_DIR/install.sh" | sed '1d;$d' >/usr/local/sbin/radio-metadata-https
 chown root:root /usr/local/sbin/radio-metadata-https
 chmod 750 /usr/local/sbin/radio-metadata-https
 printf '%s\n' 'radiometa ALL=(root) NOPASSWD: /usr/local/sbin/radio-metadata-https *' >/etc/sudoers.d/radio-metadata-https
