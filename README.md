@@ -8,7 +8,7 @@ An independent, open-source radio metadata platform supporting **FM broadcast RD
 
 ## Release status
 
-**Development track: `1.0.0-alpha.2`**. This is a pre-release build, not the stable 1.0.0 release. See [the 1.0.0 release plan](docs/RELEASE_1.0.0.md) for required functionality, testing, and release gates.
+**Development track: `1.0.0-alpha.3`**. This is a pre-release build, not the stable 1.0.0 release. See [the 1.0.0 release plan](docs/RELEASE_1.0.0.md) for required functionality, testing, and release gates.
 
 ## Product scope
 
