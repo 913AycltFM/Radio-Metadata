@@ -1069,6 +1069,10 @@ class OutputCreate(BaseModel):
                 ZoneInfo(self.wordpress_timezone.strip())
             except (ZoneInfoNotFoundError, ValueError):
                 raise ValueError("Enter the WordPress site's IANA timezone, such as America/Chicago.")
+        if self.output_type == "npr_composer_playlist" and self.transport != "nprcadence":
+            raise ValueError("NPR Composer (Add to Playlist) requires the NPR Cadence API transport.")
+        if self.transport == "nprcadence" and self.output_type != "npr_composer_playlist":
+            raise ValueError("The NPR Cadence API transport can only be used with the NPR Composer profile.")
         if self.output_type == "track_history_xml_html" and self.content_type not in {"application/xml", "text/xml", "text/html"}:
             raise ValueError("Track History output format must be XML or HTML.")
         if self.transport == "file" and (not self.file_path.strip() or not Path(self.file_path.strip()).is_absolute()):
