@@ -202,7 +202,7 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
             patch.object(main, "record_output_log") as record,
         ):
             await main.dispatch_rds_metadata({"id": "main", "artist": "Beyoncé", "title": "Café"})
-        sender.assert_awaited_once_with(b"DPSTEXT=Beyonce - Cafe\\r\\n")
+        sender.assert_awaited_once_with(b"DPSTEXT=Beyonce - Cafe\r\n")
         self.assertTrue(record.call_args.args[2]["success"])
         self.assertIn("acknowledgement not read", record.call_args.args[2]["message"])
 
