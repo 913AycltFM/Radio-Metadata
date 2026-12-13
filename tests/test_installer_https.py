@@ -65,6 +65,13 @@ class InstallerHttpsTests(unittest.TestCase):
         self.assertIn('chmod 750 /usr/local/sbin/radio-metadata-https', updater)
         self.assertIn('visudo -cf /etc/sudoers.d/radio-metadata-https', updater)
 
+    def test_dashboard_updater_extraction_matches_heredoc_without_space(self):
+        updater = self.installer.split("cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'", 1)[1]
+        updater = updater.split("\nUPDATER", 1)[0]
+        self.assertIn('HTTPS_MARKER="cat>/usr/local/sbin/radio-metadata-https', updater)
+        self.assertIn('sed -n "/^cat>\\/usr\\/local\\/sbin\\/radio-metadata-https', updater)
+        self.assertNotIn('sed -n "/^cat >\\/usr\\/local\\/sbin\\/radio-metadata-https', updater)
+
     def test_installer_shell_syntax(self):
         result = subprocess.run(["bash", "-n", str(Path(__file__).resolve().parents[1] / "install.sh")], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
