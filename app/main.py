@@ -1167,8 +1167,8 @@ class OutputCreate(BaseModel):
                 raise ValueError("Pathfinder Core requires SapV2 over TCP.")
             if not self.host.strip():
                 raise ValueError("Enter the Pathfinder Core host name or IP address.")
-            if not self.server_username.strip() or not self.server_password:
-                raise ValueError("Pathfinder Core requires a SapV2 username and password.")
+            if not self.server_username.strip():
+                raise ValueError("Pathfinder Core requires a SapV2 username.")
             if any(char.isspace() for char in self.server_username) or any(char.isspace() for char in self.server_password):
                 raise ValueError("SapV2 username and password cannot contain whitespace.")
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", self.pathfinder_slot.strip()):
