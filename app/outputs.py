@@ -728,14 +728,12 @@ async def deliver_pathfinder_core(destination: dict[str, Any], metadata: dict[st
     artist = str(metadata.get("artist") or "").strip()
     if not title:
         return {"success": False, "status_code": None, "message": "Pathfinder Memory Slot update requires a track title."}
-    value = " ".join((f"{artist} - {title}" if artist else title).replace("\\r", " ").replace("\\n", " ").split())
+    value = " ".join((f"{artist} - {title}" if artist else title).replace("\r", " ").replace("\n", " ").split())
     if any(ord(char) < 32 for char in value):
         return {"success": False, "status_code": None, "message": "Pathfinder metadata contains unsupported control characters."}
     escaped = value.replace("\\\\", "\\\\\\\\").replace('"', '\\\"')
-    if any(ord(char) > 0xFFFF for char in escaped):
-        return {"success": False, "status_code": None, "message": "Pathfinder SapV2 metadata currently supports BMP Unicode characters only."}
-    login = f"LOGIN {username} {password}\\r\\n".encode("utf-8")
-    command = f'SET MemorySlots#0.MemorySlot#{slot} SlotValue="{escaped}" $ACK\\r\\n'.encode("utf-8")
+        login = f"LOGIN {username} {password}\r\n".encode("utf-8")
+    command = f'SET MemorySlots#0.MemorySlot#{slot} SlotValue="{escaped}" $ACK\r\n'.encode("utf-8")
     writer = None
     try:
         context = ssl.create_default_context() if use_tls else None
@@ -759,8 +757,6 @@ async def deliver_pathfinder_core(destination: dict[str, Any], metadata: dict[st
             if line.lstrip().upper().startswith(b"ACK "):
                 ack = line
                 break
-            if b"$STATUS=" in line.upper() and not re.search(rb"\\$STATUS=(?:0|OK)", line, re.I):
-                raise ValueError("Pathfinder returned a SapV2 error status for the Memory Slot update.")
         if not ack:
             raise ValueError("Pathfinder did not acknowledge the SapV2 SET request. Confirm the slot exists and the user can write Memory Slots.")
         return {"success": True, "status_code": None, "message": f"Pathfinder acknowledged the update to existing Memory Slot '{slot}' via SapV2 {'TLS' if use_tls else 'unencrypted TCP'}."}
