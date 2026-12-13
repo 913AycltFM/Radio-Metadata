@@ -18,6 +18,7 @@ from uuid import NAMESPACE_URL, uuid5
 import httpx
 
 from app.database import get_song_history
+from app.output_adapters import FunctionOutputAdapter, OutputAdapterRegistry
 
 PLACEHOLDER = re.compile(r"\{(artist|title|album|artwork_url|station|duration|played_at)\}")
 DEFAULT_TEMPLATE = '{"artist":"{artist}","title":"{title}","album":"{album}","artwork_url":"{artwork_url}","station":"{station}","duration":{duration},"played_at":"{played_at}"}'
@@ -771,29 +772,29 @@ async def deliver_pathfinder_core(destination: dict[str, Any], metadata: dict[st
                 pass
 
 
+OUTPUT_ADAPTERS = OutputAdapterRegistry()
+for _profile_id, _handler in (
+    ("tunein_radio", deliver_tunein_radio),
+    ("spinitron", deliver_spinitron),
+    ("tundracast", deliver_tundracast),
+    ("radioplayer", deliver_radioplayer),
+    ("aiir_cms", deliver_aiir_cms),
+    ("iono_fm", deliver_iono_fm),
+    ("wordpress_plugin", deliver_wordpress_plugin),
+    ("omnia9_streaming", deliver_omnia9_streaming),
+    ("pathfinder_core", deliver_pathfinder_core),
+):
+    OUTPUT_ADAPTERS.register(FunctionOutputAdapter(_profile_id, _handler))
+
+
 async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
     transport = str(destination.get("transport") or "http").lower()
     if transport == "nprcadence":
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
             return await deliver_npr_cadence(destination, metadata, client)
-    if destination.get("output_type") == "tunein_radio":
-        return await deliver_tunein_radio(destination, metadata)
-    if destination.get("output_type") == "spinitron":
-        return await deliver_spinitron(destination, metadata)
-    if destination.get("output_type") == "tundracast":
-        return await deliver_tundracast(destination, metadata)
-    if destination.get("output_type") == "radioplayer":
-        return await deliver_radioplayer(destination, metadata)
-    if destination.get("output_type") == "aiir_cms":
-        return await deliver_aiir_cms(destination, metadata)
-    if destination.get("output_type") == "iono_fm":
-        return await deliver_iono_fm(destination, metadata)
-    if destination.get("output_type") == "wordpress_plugin":
-        return await deliver_wordpress_plugin(destination, metadata)
-    if destination.get("output_type") == "omnia9_streaming":
-        return await deliver_omnia9_streaming(destination, metadata)
-    if destination.get("output_type") == "pathfinder_core":
-        return await deliver_pathfinder_core(destination, metadata)
+    adapter = OUTPUT_ADAPTERS.get(str(destination.get("output_type") or ""))
+    if adapter is not None:
+        return await adapter.deliver(destination, metadata)
     if destination.get("output_type") == "odr_padenc_itel":
         if transport != "file":
             return {"success": False, "status_code": None, "message": "ODR-PadEnc currently requires local file delivery to its DLS text file; the ITEL network protocol is not implemented."}
