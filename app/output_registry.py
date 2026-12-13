@@ -83,7 +83,7 @@ _RDS_PROFILES = (
     ("ecreso_rds", "Ecreso RDS Encoder", "tcp", "planned"),
     ("inovonics_rds", "Inovonics RDS Encoder", "tcp", "planned"),
     ("nautel_rds", "Nautel RDS Encoder", "tcp", "planned"),
-    ("orban_optimod", "Orban Optimod", "tcp", "planned"),
+    ("orban_optimod", "Orban Optimod", "tcp", "implemented"),
     ("omnia9_rds", "Omnia 9 RDS", "tcp", "planned"),
     ("omnia9sg", "Omnia 9sg RDS", "tcp", "planned"),
     ("omnia9xe", "Omnia 9XE RDS", "tcp", "planned"),
@@ -93,7 +93,7 @@ _RDS_PROFILES = (
     ("solidyne", "Solidyne RDS", "tcp", "planned"),
     ("pira_rds", "Pira RDS Encoders", "tcp", "planned"),
     ("thimeo_stereotool_rds", "Thimeo StereoTool RDS Encoder", "tcp", "planned"),
-    ("uecp_rds_encoders", "UECP RDS Encoders", "tcp", "planned"),
+    ("uecp_rds_encoders", "UECP RDS Encoders", "tcp", "implemented"),
 )
 
 def _build_profiles(rows: tuple[tuple[str, str, str, AdapterStatus], ...], section: Literal["outputs", "rds_outputs"]) -> dict[str, OutputProfile]:
