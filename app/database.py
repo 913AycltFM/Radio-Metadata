@@ -252,7 +252,7 @@ def initialize_database() -> None:
         legacy_rds_profiles = {
             "2wcom_c02_rds", "aev_evo_rds", "audemat_fmb80_fmb50",
             "audessence_rds", "breakawayone_rds", "custom_rds_ascii",
-            "deva_smartgen_rds", "ecreso_rds", "inovonics_rds", "nautel_rds",
+            "deva_smartgen_rds", "ecreso_rds", "inovonics_rds", "nautel_rds", "orban_optimod",
             "omnia9_rds", "pira_rds", "thimeo_stereotool_rds", "uecp_rds_encoders",
         }
         connection.execute("""
