@@ -797,7 +797,7 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
             "status_code": None,
             "message": f"Unknown output profile '{profile_id or 'empty'}'. No data was sent.",
         }
-    if profile.adapter_status == "planned":
+    if profile is not None and profile.adapter_status == "planned":
         return {
             "success": False,
             "status_code": None,
