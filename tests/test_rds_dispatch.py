@@ -122,7 +122,7 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
             patch.object(main, "record_output_log") as record,
         ):
             await main.dispatch_rds_metadata({"id": "main", "artist": "Beyoncé", "title": "Café"})
-        sender.assert_awaited_once_with(b"Artistname=Beyonce\\r\\nSongtitle=Cafe\\r\\n")
+        sender.assert_awaited_once_with(b"Artistname=Beyonce\r\nSongtitle=Cafe\r\n")
         self.assertTrue(record.call_args.args[2]["success"])
 
     async def test_audemat_fmb_rejects_missing_title_without_sending(self):
