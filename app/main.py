@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 from urllib.parse import parse_qs, urlsplit
 
+from app.output_registry import OUTPUT_PROFILE_TYPES, RDS_OUTPUT_PROFILE_TYPES
 from app.outputs import DEFAULT_TEMPLATE, check_streaming_server, check_npr_cadence, check_file_destination, check_ftp_destination, deliver_output
 from app.metadata.merge import merge_metadata, MERGE_FIELDS
 from app.metadata.rules import apply_data_rules, RULE_FIELDS, RULE_ACTIONS
@@ -940,9 +941,6 @@ class DataRule(BaseModel):
 class DataRulePreview(BaseModel):
     station_id: str = "preview"
     metadata: dict[str, Any]
-
-
-from app.output_registry import OUTPUT_PROFILE_TYPES, RDS_OUTPUT_PROFILE_TYPES
 
 
 class OutputCreate(BaseModel):
