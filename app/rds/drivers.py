@@ -118,7 +118,8 @@ RDS_DRIVER_HANDLERS: dict[str, RDSDriver] = {
     "uecp_rds_encoders": deliver_uecp,
     # 2wcom C02 documents UECP over RS-232 and optional TCP/IP (TCP/UDP).
     "2wcom_c02_rds": deliver_uecp,
-    # FMB50/FMB80 manual: Artistname= and Songtitle=, CR/LF terminated.\n    "audemat_fmb80_fmb50": deliver_audemat_fmb,
+    # FMB50/FMB80 manual: Artistname= and Songtitle=, CR/LF terminated.
+    "audemat_fmb80_fmb50": deliver_audemat_fmb,
     "orban_optimod": deliver_orban_optimod,
 }
 
