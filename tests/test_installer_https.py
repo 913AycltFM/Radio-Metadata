@@ -24,6 +24,9 @@ class InstallerHttpsTests(unittest.TestCase):
         helper = helper.split("\nHTTPS_HELPER", 1)[0]
         self.assertIn('"systemd-run", "--wait", "--pipe", "--collect"', helper)
         self.assertIn('"--setenv=RADIO_METADATA_HTTPS_HOST_RUN=1"', helper)
+        self.assertIn('"--property=ProtectSystem=no"', helper)
+        self.assertIn('"--property=ProtectHome=no"', helper)
+        self.assertIn('"--property=PrivateMounts=no"', helper)
         self.assertIn('if os.environ.get("RADIO_METADATA_HTTPS_HOST_RUN") == "1":', helper)
         self.assertIn('"/usr/local/sbin/radio-metadata-https", *sys.argv[1:]', helper)
 
