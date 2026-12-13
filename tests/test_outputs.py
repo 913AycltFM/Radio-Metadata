@@ -55,6 +55,20 @@ class PlannedOutputProfileTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("No data was sent", result["message"])
 
 
+    async def test_unknown_output_profile_fails_closed_without_transport(self):
+        with patch("app.outputs.httpx.AsyncClient") as client:
+            result = await deliver_output({
+                "output_type": "stale_or_unknown_profile",
+                "transport": "http",
+                "method": "POST",
+                "url": "https://example.invalid/metadata",
+            }, {"artist": "Test Artist", "title": "Test Track"})
+        client.assert_not_called()
+        self.assertFalse(result["success"])
+        self.assertIn("Unknown output profile", result["message"])
+        self.assertIn("No data was sent", result["message"])
+
+
 class ODRPadEncOutputTests(unittest.TestCase):
     def test_odr_padenc_writes_dls_and_requests_immediate_reread(self):
         with tempfile.TemporaryDirectory() as directory:
