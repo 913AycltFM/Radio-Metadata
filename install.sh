@@ -231,7 +231,7 @@ chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 # Refresh the privileged HTTPS helper as part of the normal dashboard updater.
 # Existing installations must receive this helper fix without rerunning the
 # installer or asking the operator to use terminal commands.
-HTTPS_MARKER="cat>/usr/local/sbin/radio-metadata-https <<'HTTPS_HELPER'"
+HTTPS_MARKER="cat >/usr/local/sbin/radio-metadata-https <<'HTTPS_HELPER'"
 if ! grep -Fq "$HTTPS_MARKER" "$APP_DIR/install.sh"; then
   echo "ERROR: HTTPS helper source is missing from the updated installer."
   false
