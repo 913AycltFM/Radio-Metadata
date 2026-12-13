@@ -289,7 +289,29 @@ def run(args, timeout=180):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
 def valid_domain(value):
     return bool(DOMAIN_RE.fullmatch(value)) and not value.endswith(".")
+def run_in_host_namespace():
+    # The dashboard runs inside a systemd ProtectSystem sandbox. sudo does not
+    # escape that mount namespace, so delegate privileged filesystem work to
+    # a transient system service in the host namespace.
+    if os.environ.get("RADIO_METADATA_HTTPS_HOST_RUN") == "1":
+        return None
+    command = [
+        "systemd-run", "--wait", "--pipe", "--collect",
+        "--unit=radio-metadata-https-" + str(os.getpid()),
+        "--setenv=RADIO_METADATA_HTTPS_HOST_RUN=1",
+        "/usr/local/sbin/radio-metadata-https", *sys.argv[1:],
+    ]
+    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
+                            text=True, timeout=720, check=False)
+    if result.stdout:
+        sys.stdout.write(result.stdout)
+    if result.stderr:
+        sys.stderr.write(result.stderr)
+    return result.returncode
 def main():
+    host_result = run_in_host_namespace()
+    if host_result is not None:
+        return host_result
     if os.geteuid() != 0:
         emit(False, "This HTTPS helper must run as root.")
         return 1
