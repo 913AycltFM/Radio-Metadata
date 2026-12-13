@@ -200,6 +200,23 @@ class PathfinderCoreOutputTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("title", result["message"])
 
 
+class PathfinderCoreConfigurationTests(unittest.TestCase):
+    def test_saved_password_can_be_omitted_when_editing_profile(self):
+        item = OutputCreate(
+            name="Pathfinder Core", output_type="pathfinder_core", transport="tcp",
+            host="192.0.2.10", port=9602, server_username="metadata",
+            server_password="", pathfinder_slot="NowPlaying", pathfinder_tls=True,
+        )
+        self.assertEqual(item.pathfinder_slot, "NowPlaying")
+
+    def test_pathfinder_slot_rejects_unsafe_object_path_characters(self):
+        with self.assertRaises(ValueError):
+            OutputCreate(
+                name="Pathfinder Core", output_type="pathfinder_core", transport="tcp",
+                host="192.0.2.10", port=9602, server_username="metadata",
+                server_password="secret", pathfinder_slot="Now.Playing",
+            )
+
 class OutputTemplateTests(unittest.TestCase):
     def test_default_template_renders_valid_json_and_escapes_quotes(self):
         metadata = {
