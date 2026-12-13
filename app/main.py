@@ -3215,6 +3215,16 @@ async def read_station(client: httpx.AsyncClient, source: dict[str, Any], *, rec
         return await read_sambroadcaster_input(source, record_history=record_history)
     if source.get("input_type") in {"file", "stationplaylist", "aeron", "myriadocp", "omniplayer", "axeltech", "dalet51e", "encodad", "djb", "imediatech", "jazler", "virtualdj", "nowplaying2"}:
         return await read_file_input(source, record_history=record_history)
+    if input_type != "azuracast":
+        return {
+            "id": source.get("id", "unknown-input"),
+            "name": source.get("name", "Unknown input"),
+            "station_id": source.get("station_id") or source.get("id", "unknown-input"),
+            "input_type": input_type,
+            "online": False,
+            "error": f"No input handler is registered for connector type '{input_type or 'unknown'}'.",
+        }
+
     endpoint = f"{source['base_url'].rstrip('/')}/api/nowplaying/{source['station_shortcode']}"
     result: dict[str, Any] = {
         "id": source["id"], "name": source["name"],
