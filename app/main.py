@@ -684,7 +684,7 @@ class RDSOutput(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     encoder_profile: Literal["uecp_rds_encoders", "2wcom_c02_rds", "aev_evo_rds", "audemat_fmb80_fmb50", "audessence_rds", "breakawayone_rds", "deva_smartgen_rds", "ecreso_rds", "inovonics_rds", "pira_rds", "thimeo_stereotool_rds", "nautel_rds", "omnia9sg", "omnia9xe", "omnia7", "omnia9_rds", "omnia_forza", "omnia_for_nautel", "orban_optimod", "solidyne", "custom_rds_ascii"] = "uecp_rds_encoders"
     station_id: str = Field(default="*", min_length=1, max_length=120)
-    protocol: Literal["uecp", "orban_telnet", "breakawayone_http", "deva_smartgen_ascii"] = "uecp"
+    protocol: Literal["uecp", "orban_telnet", "breakawayone_http", "deva_smartgen_ascii", "audemat_ascii"] = "uecp"
     connection_type: Literal["ethernet", "serial_rs232", "usb", "builtin"] | None = None
     transport: Literal["tcp", "udp", "serial"] = "tcp"
     host: str = Field(default="", max_length=253)
@@ -705,7 +705,19 @@ class RDSOutput(BaseModel):
 
     @model_validator(mode="after")
     def validate_transport(self) -> "RDSOutput":
-        if self.encoder_profile == "breakawayone_rds":
+        if self.encoder_profile == "audemat_fmb80_fmb50":
+            if "transport" not in self.model_fields_set:
+                self.transport = "udp"
+            if self.transport not in {"udp", "serial"}:
+                raise ValueError("Audemat FMB50/FMB80 ASCII automation requires UDP Ethernet or a serial interface.")
+            if self.connection_type is None:
+                self.connection_type = "ethernet" if self.transport == "udp" else "serial_rs232"
+            if self.transport == "udp" and self.connection_type != "ethernet":
+                raise ValueError("Audemat UDP delivery requires an Ethernet connection.")
+            if self.transport == "serial" and self.connection_type not in {"serial_rs232", "usb"}:
+                raise ValueError("Audemat serial delivery requires RS-232 or USB.")
+            self.protocol = "audemat_ascii"
+        elif self.encoder_profile == "breakawayone_rds":
             if self.connection_type is None:
                 self.connection_type = "ethernet"
             if self.connection_type != "ethernet" or self.transport != "tcp":
@@ -725,7 +737,7 @@ class RDSOutput(BaseModel):
             if self.connection_type != "ethernet" or self.transport != "tcp":
                 raise ValueError("Orban Optimod RDS requires an Ethernet TCP terminal connection.")
             self.protocol = "orban_telnet"
-        elif self.encoder_profile not in {"breakawayone_rds", "deva_smartgen_rds"} and self.protocol != "uecp":
+        elif self.encoder_profile not in {"breakawayone_rds", "deva_smartgen_rds", "audemat_fmb80_fmb50"} and self.protocol != "uecp":
             raise ValueError("The selected RDS encoder profile does not support the configured protocol.")
         if self.connection_type is None:
             self.connection_type = "serial_rs232" if self.transport == "serial" else "ethernet"
