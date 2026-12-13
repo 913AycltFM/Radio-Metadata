@@ -7,6 +7,7 @@ from app import database
 
 from fastapi import HTTPException
 from app import main
+from app.output_registry import RDS_OUTPUT_PROFILE_TYPES, OUTPUT_PROFILE_TYPES
 
 
 class RDSOutputProfilePersistenceTests(unittest.TestCase):
@@ -50,10 +51,14 @@ class RDSOutputAPITests(unittest.IsolatedAsyncioTestCase):
             "inovonics_rds", "pira_rds", "thimeo_stereotool_rds", "nautel_rds",
             "omnia9sg", "omnia9xe", "omnia7", "omnia9_rds", "omnia_forza",
             "omnia_for_nautel", "orban_optimod", "solidyne", "custom_rds_ascii"]
+        self.assertEqual(set(expected), set(RDS_OUTPUT_PROFILE_TYPES))
+        self.assertFalse(OUTPUT_PROFILE_TYPES & RDS_OUTPUT_PROFILE_TYPES)
         for profile in expected:
             item = main.RDSOutput(name="Encoder", encoder_profile=profile, transport="tcp",
                 host="127.0.0.1", port=10001)
             self.assertEqual(item.encoder_profile, profile)
+            with self.assertRaises(ValueError):
+                main.OutputCreate(name="Wrong section", output_type=profile)
         with self.assertRaises(Exception):
             main.RDSOutput(name="Encoder", encoder_profile="unknown_vendor", transport="tcp",
                 host="127.0.0.1", port=10001)
