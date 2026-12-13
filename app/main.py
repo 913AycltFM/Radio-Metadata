@@ -1209,7 +1209,7 @@ async def dispatch_rds_metadata(metadata: dict[str, Any]) -> None:
         else:
             try:
                 result = await driver(destination, profile, metadata, sequence)
-                if selected_profile == "uecp_rds_encoders" and result.get("success"):
+                if selected_profile in {"uecp_rds_encoders", "2wcom_c02_rds"} and result.get("success"):
                     last_rds_sequence[destination["id"]] = (sequence + 1) % 256
             except Exception as exc:
                 result = {"success": False, "status_code": None, "message": str(exc)[:500]}
