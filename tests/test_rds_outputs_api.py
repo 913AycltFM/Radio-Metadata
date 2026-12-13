@@ -67,7 +67,7 @@ class RDSOutputAPITests(unittest.IsolatedAsyncioTestCase):
                 host="127.0.0.1", port=10001)
 
     async def test_audemat_defaults_to_udp_ascii_and_rejects_tcp(self):
-        item = main.RDSOutput(name="Audemat FMB80", encoder_profile="audemat_fmb80_fmb50")
+        item = main.RDSOutput(name="Audemat FMB80", encoder_profile="audemat_fmb80_fmb50", host="127.0.0.1", port=5001)
         self.assertEqual(item.transport, "udp")
         self.assertEqual(item.connection_type, "ethernet")
         self.assertEqual(item.protocol, "audemat_ascii")
