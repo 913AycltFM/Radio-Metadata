@@ -6,6 +6,7 @@ import html
 import json
 import re
 import socket
+import ssl
 import xml.etree.ElementTree as ET
 from typing import Any
 from pathlib import Path
@@ -709,6 +710,71 @@ async def deliver_odr_padenc(destination: dict[str, Any], metadata: dict[str, An
         return {"success": False, "status_code": None, "message": f"ODR-PadEnc DLS file delivery failed: {str(exc)[:350]}"}
 
 
+async def deliver_pathfinder_core(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    host = str(destination.get("host") or "").strip()
+    username = str(destination.get("server_username") or "").strip()
+    password = str(destination.get("server_password") or "")
+    slot = str(destination.get("pathfinder_slot") or "").strip()
+    use_tls = destination.get("pathfinder_tls", True) is not False
+    try:
+        port = int(destination.get("port") or (9602 if use_tls else 9600))
+    except (TypeError, ValueError):
+        port = 0
+    if (not host or not username or not password or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", slot)
+            or any(char.isspace() for char in username) or any(char.isspace() for char in password)
+            or not 1 <= port <= 65535):
+        return {"success": False, "status_code": None, "message": "Pathfinder requires a valid host, SapV2 credentials, port, and existing Memory Slot name."}
+    title = str(metadata.get("title") or "").strip()
+    artist = str(metadata.get("artist") or "").strip()
+    if not title:
+        return {"success": False, "status_code": None, "message": "Pathfinder Memory Slot update requires a track title."}
+    value = " ".join((f"{artist} - {title}" if artist else title).replace("\\r", " ").replace("\\n", " ").split())
+    if any(ord(char) < 32 for char in value):
+        return {"success": False, "status_code": None, "message": "Pathfinder metadata contains unsupported control characters."}
+    escaped = value.replace("\\\\", "\\\\\\\\").replace('"', '\\\"')
+    if any(ord(char) > 0xFFFF for char in escaped):
+        return {"success": False, "status_code": None, "message": "Pathfinder SapV2 metadata currently supports BMP Unicode characters only."}
+    login = f"LOGIN {username} {password}\\r\\n".encode("utf-8")
+    command = f'SET MemorySlots#0.MemorySlot#{slot} SlotValue="{escaped}" $ACK\\r\\n'.encode("utf-8")
+    writer = None
+    try:
+        context = ssl.create_default_context() if use_tls else None
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port, ssl=context, server_hostname=host if context else None),
+            timeout=8.0,
+        )
+        writer.write(login)
+        await asyncio.wait_for(writer.drain(), timeout=5.0)
+        login_response = await asyncio.wait_for(reader.readline(), timeout=5.0)
+        if b"login successful" not in login_response.lower():
+            raise ValueError("SapV2 login was not accepted. Check the credentials and the user's Allowed APIs permissions.")
+        writer.write(command)
+        await asyncio.wait_for(writer.drain(), timeout=5.0)
+        deadline = asyncio.get_running_loop().time() + 5.0
+        ack = b""
+        while asyncio.get_running_loop().time() < deadline:
+            line = await asyncio.wait_for(reader.readline(), timeout=max(0.1, deadline - asyncio.get_running_loop().time()))
+            if not line:
+                break
+            if line.lstrip().upper().startswith(b"ACK "):
+                ack = line
+                break
+            if b"$STATUS=" in line.upper() and not re.search(rb"\\$STATUS=(?:0|OK)", line, re.I):
+                raise ValueError("Pathfinder returned a SapV2 error status for the Memory Slot update.")
+        if not ack:
+            raise ValueError("Pathfinder did not acknowledge the SapV2 SET request. Confirm the slot exists and the user can write Memory Slots.")
+        return {"success": True, "status_code": None, "message": f"Pathfinder acknowledged the update to existing Memory Slot '{slot}' via SapV2 {'TLS' if use_tls else 'unencrypted TCP'}."}
+    except (OSError, asyncio.TimeoutError, ssl.SSLError, ValueError) as exc:
+        return {"success": False, "status_code": None, "message": f"Pathfinder SapV2 delivery failed: {str(exc)[:350]}"}
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+
+
 async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
     transport = str(destination.get("transport") or "http").lower()
     if transport == "nprcadence":
@@ -730,6 +796,8 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
         return await deliver_wordpress_plugin(destination, metadata)
     if destination.get("output_type") == "omnia9_streaming":
         return await deliver_omnia9_streaming(destination, metadata)
+    if destination.get("output_type") == "pathfinder_core":
+        return await deliver_pathfinder_core(destination, metadata)
     if destination.get("output_type") == "odr_padenc_itel":
         if transport != "file":
             return {"success": False, "status_code": None, "message": "ODR-PadEnc currently requires local file delivery to its DLS text file; the ITEL network protocol is not implemented."}
