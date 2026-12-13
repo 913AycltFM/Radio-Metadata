@@ -5728,6 +5728,38 @@ async def update_status() -> dict[str, Any]:
         result = json.loads(UPDATE_STATUS_FILE.read_text(encoding="utf-8"))
         if result.get("state") not in {"idle", "starting", "running", "success", "failed"}:
             return {"state": "unknown", "message": "The updater returned an unrecognized status."}
+
+        # A crashed or never-started transient systemd job must not leave the
+        # dashboard's Update button disabled forever. Give systemd a short
+        # launch window, then reconcile a busy status against the real unit.
+        if result.get("state") in {"starting", "running"}:
+            updated_at = result.get("updated_at")
+            stale = True
+            if isinstance(updated_at, str):
+                try:
+                    stamp = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+                    if stamp.tzinfo is None:
+                        stamp = stamp.replace(tzinfo=timezone.utc)
+                    stale = (datetime.now(timezone.utc) - stamp).total_seconds() > 20
+                except ValueError:
+                    stale = True
+            if stale:
+                try:
+                    worker = subprocess.run(
+                        ["systemctl", "is-active", "radio-metadata-update.service"],
+                        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                        timeout=3, check=False,
+                    )
+                except (OSError, subprocess.SubprocessError):
+                    worker = None
+                if worker is not None and worker.stdout.strip() not in {"active", "activating", "reloading"}:
+                    result = {
+                        "state": "failed",
+                        "message": "The updater is no longer running and did not report completion. Check the updater log before trying again.",
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    write_update_status(result["state"], result["message"])
+                    result = json.loads(UPDATE_STATUS_FILE.read_text(encoding="utf-8"))
         return result
     except (OSError, ValueError):
         return {"state": "unknown", "message": "Update status is temporarily unavailable."}
