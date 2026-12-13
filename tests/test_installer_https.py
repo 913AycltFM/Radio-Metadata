@@ -1,5 +1,6 @@
 from pathlib import Path
 import unittest
+import subprocess
 
 
 class InstallerHttpsTests(unittest.TestCase):
@@ -17,6 +18,10 @@ class InstallerHttpsTests(unittest.TestCase):
             "install -d -m 755 /etc/letsencrypt /var/lib/letsencrypt /var/log/letsencrypt /var/cache/letsencrypt",
             self.installer,
         )
+
+    def test_installer_shell_syntax(self):
+        result = subprocess.run(["bash", "-n", str(Path(__file__).resolve().parents[1] / "install.sh")], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_installer_does_not_prompt_for_or_run_certbot(self):
         self.assertNotIn("Configure free HTTPS with Let's Encrypt now?", self.installer)
