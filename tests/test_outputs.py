@@ -974,7 +974,14 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
         self.assertEqual(len(OUTPUT_PROFILE_TYPES), 46)
         for profile in OUTPUT_PROFILE_TYPES:
             with self.subTest(profile=profile):
-                if profile == "wordpress_plugin":
+                if profile == "npr_composer_playlist":
+                    item = OutputCreate(
+                        name="Profile test", output_type=profile, transport="nprcadence",
+                        cadence_channel_id="123e4567-e89b-12d3-a456-426614174000",
+                        cadence_client_id="test-client", cadence_client_secret="test-secret",
+                        cadence_timezone="America/Chicago",
+                    )
+                elif profile == "wordpress_plugin":
                     item = OutputCreate(
                         name="Profile test", output_type=profile, transport="http", method="POST",
                         url="https://example.invalid/wp-json/metaradio/v1/trackinput/",
