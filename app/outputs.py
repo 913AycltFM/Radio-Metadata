@@ -732,7 +732,7 @@ async def deliver_pathfinder_core(destination: dict[str, Any], metadata: dict[st
     if any(ord(char) < 32 for char in value):
         return {"success": False, "status_code": None, "message": "Pathfinder metadata contains unsupported control characters."}
     escaped = value.replace("\\\\", "\\\\\\\\").replace('"', '\\\"')
-        login = f"LOGIN {username} {password}\r\n".encode("utf-8")
+    login = f"LOGIN {username} {password}\r\n".encode("utf-8")
     command = f'SET MemorySlots#0.MemorySlot#{slot} SlotValue="{escaped}" $ACK\r\n'.encode("utf-8")
     writer = None
     try:
