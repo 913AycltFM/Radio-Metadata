@@ -34,9 +34,8 @@ class OutputRegistryTests(unittest.TestCase):
         self.assertEqual(RDS_OUTPUT_PROFILES["2wcom_c02_rds"].adapter_status, "implemented")
         self.assertEqual(RDS_OUTPUT_PROFILES["orban_optimod"].adapter_status, "implemented")
         self.assertEqual(RDS_OUTPUT_PROFILES["breakawayone_rds"].adapter_status, "implemented")
-        self.assertEqual(RDS_OUTPUT_PROFILES["deva_smartgen_rds"].adapter_status, "implemented")
         for profile_id, profile in RDS_OUTPUT_PROFILES.items():
-            if profile_id not in {"uecp_rds_encoders", "2wcom_c02_rds", "audemat_fmb80_fmb50", "breakawayone_rds", "deva_smartgen_rds", "orban_optimod"}:
+            if profile_id not in {"uecp_rds_encoders", "2wcom_c02_rds", "audemat_fmb80_fmb50", "breakawayone_rds", "orban_optimod"}:
                 with self.subTest(profile_id=profile_id):
                     self.assertEqual(profile.adapter_status, "planned")
 
