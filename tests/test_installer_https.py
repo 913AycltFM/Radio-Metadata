@@ -61,7 +61,7 @@ class InstallerHttpsTests(unittest.TestCase):
     def test_dashboard_updater_refreshes_https_helper_for_existing_installs(self):
         updater = self.installer.split("cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'", 1)[1]
         updater = updater.split("\nUPDATER", 1)[0]
-        self.assertIn('sed -n "/^cat >\\/usr\\/local\\/sbin\\/radio-metadata-https', updater)
+        self.assertIn('sed -n "/^cat>\\/usr\\/local\\/sbin\\/radio-metadata-https', updater)
         self.assertIn('chmod 750 /usr/local/sbin/radio-metadata-https', updater)
         self.assertIn('visudo -cf /etc/sudoers.d/radio-metadata-https', updater)
 
