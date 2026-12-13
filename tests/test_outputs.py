@@ -934,6 +934,9 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
                         name="Profile test", output_type=profile, transport="http", method="GET",
                         url="http://192.0.2.10:7380/parameter/stream1/strm_new/metadata_strm",
                     )
+                elif profile == "orban_opticodec":
+                    item = OutputCreate(name="Profile test", output_type=profile,
+                        transport="tcp", host="127.0.0.1", port=21100)
                 else:
                     item = OutputCreate(
                         name="Profile test", output_type=profile,
@@ -1065,6 +1068,60 @@ class Omnia9StreamingOutputTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             OutputCreate(name="Omnia.9", output_type="omnia9_streaming", transport="http", method="GET",
                 url="http://192.0.2.10:7380/other/path")
+
+
+class OrbanOpticodecOutputTests(unittest.TestCase):
+    def test_orban_sends_utf8_xml_event_over_tcp_and_closes_document(self):
+        async def run_test():
+            received = []
+            async def handle(reader, writer):
+                received.append(await reader.read())
+                writer.close()
+                await writer.wait_closed()
+            server = await asyncio.start_server(handle, "127.0.0.1", 0)
+            port = server.sockets[0].getsockname()[1]
+            try:
+                result = await deliver_output({
+                    "output_type": "orban_opticodec", "transport": "tcp",
+                    "host": "127.0.0.1", "port": port, "append_newline": True,
+                }, {"artist": "Beyoncé & Friends", "title": "Café <Live>",
+                    "artwork_url": "https://example.invalid/cover.png"})
+                await asyncio.sleep(0)
+                return result, received
+            finally:
+                server.close()
+                await server.wait_closed()
+        result, received = asyncio.run(run_test())
+        self.assertTrue(result["success"], result["message"])
+        self.assertEqual(len(received), 1)
+        self.assertFalse(received[0].endswith(b"\n"))
+        root = ET.fromstring(received[0].decode("utf-8"))
+        self.assertEqual(root.tag, "event")
+        self.assertEqual(root.findtext("artist"), "Beyoncé & Friends")
+        self.assertEqual(root.findtext("title"), "Café <Live>")
+        self.assertEqual(root.findtext("image"), "https://example.invalid/cover.png")
+
+    def test_orban_requires_artist_title_and_tcp(self):
+        result = asyncio.run(deliver_output({
+            "output_type": "orban_opticodec", "transport": "udp",
+            "host": "127.0.0.1", "port": 21100,
+        }, {"artist": "Artist", "title": "Track"}))
+        self.assertFalse(result["success"])
+        self.assertIn("requires TCP", result["message"])
+        result = asyncio.run(deliver_output({
+            "output_type": "orban_opticodec", "transport": "tcp",
+            "host": "127.0.0.1", "port": 21100,
+        }, {"artist": "", "title": "Track"}))
+        self.assertFalse(result["success"])
+        self.assertIn("both artist and title", result["message"])
+
+    def test_orban_profile_requires_tcp_transport(self):
+        item = OutputCreate(name="Orban Opticodec-PC", output_type="orban_opticodec",
+            transport="tcp", host="127.0.0.1", port=21100)
+        self.assertEqual(item.output_type, "orban_opticodec")
+        with self.assertRaisesRegex(ValueError, "requires TCP/IP"):
+            OutputCreate(name="Orban Opticodec-PC", output_type="orban_opticodec",
+                transport="udp", host="127.0.0.1", port=21100)
 
 
 class StreamSLiveEncoderOutputTests(unittest.TestCase):
