@@ -41,6 +41,14 @@ class InstallerHttpsTests(unittest.TestCase):
         self.assertIn("This is a host or container storage setting", helper)
         self.assertLess(helper.index("radio-metadata-write-test-"), helper.index('env_file = APP_DIR / ".env"'))
 
+    def test_https_helper_detects_unexpected_site_file_symlinks(self):
+        helper = self.installer.split("cat >/usr/local/sbin/radio-metadata-https <<'HTTPS_HELPER'", 1)[1]
+        helper = helper.split("\nHTTPS_HELPER", 1)[0]
+        self.assertIn("if NGINX_SITE.is_symlink():", helper)
+        self.assertIn("NGINX_SITE.resolve(strict=False)", helper)
+        self.assertIn("will not write through an unexpected link", helper)
+        self.assertLess(helper.index("if NGINX_SITE.is_symlink():"), helper.index("NGINX_SITE.write_text(config)"))
+
     def test_dashboard_updater_refreshes_https_helper_for_existing_installs(self):
         updater = self.installer.split("cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'", 1)[1]
         updater = updater.split("\nUPDATER", 1)[0]
