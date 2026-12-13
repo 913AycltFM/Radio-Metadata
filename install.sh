@@ -314,6 +314,9 @@ def run_in_host_namespace():
         "systemd-run", "--wait", "--pipe", "--collect",
         "--unit=radio-metadata-https-" + str(os.getpid()),
         "--setenv=RADIO_METADATA_HTTPS_HOST_RUN=1",
+        "--property=ProtectSystem=no",
+        "--property=ProtectHome=no",
+        "--property=PrivateMounts=no",
         "/usr/local/sbin/radio-metadata-https", *sys.argv[1:],
     ]
     result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
