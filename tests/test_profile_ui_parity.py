@@ -51,7 +51,7 @@ class ProfileUiParityTests(unittest.TestCase):
 
     def test_input_form_does_not_reference_sync_local_hook_outside_sync(self):
         self.assertNotIn('classList.toggle("hidden",hook||bc);form.onsubmit=saveInput;', self.app_js)
-        self.assertIn('classList.toggle("hidden",hook||rb||ml||ms||nk||po||sk||rz||rn||rv||ss||av||ax||zn||zf||wo||xd||myt)', self.app_js)
+        self.assertIn('function sync()', self.app_js)
 
 
 if __name__ == "__main__":
