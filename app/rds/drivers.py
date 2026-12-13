@@ -157,6 +157,35 @@ async def deliver_breakawayone(
     }
 
 
+async def deliver_deva_smartgen(
+    destination: dict[str, Any],
+    profile: dict[str, Any],
+    metadata: dict[str, Any],
+    sequence: int,
+) -> dict[str, Any]:
+    """Send a Deva SmartGen documented DPSTEXT ASCII command over TCP."""
+    del profile, sequence
+    artist = to_rds_ascii(metadata.get("artist") or "", max_length=64)
+    title = to_rds_ascii(metadata.get("title") or "", max_length=64)
+    if not title:
+        raise ValueError("Now-playing metadata must include a title before RDS transmission.")
+    text = to_rds_ascii(f"{artist} - {title}" if artist else title, max_length=64)
+    host = str(destination.get("host") or "").strip()
+    try:
+        port = int(destination.get("port") or 0)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Deva SmartGen requires a valid TCP port.") from exc
+    if not host or not 1 <= port <= 65535:
+        raise ValueError("Deva SmartGen requires a valid TCP host and port.")
+    payload = f"DPSTEXT={text}\\r\\n".encode("ascii")
+    await TCPTransport(host, port).send(payload)
+    return {
+        "success": True,
+        "status_code": None,
+        "message": "Sent Deva SmartGen DPSTEXT ASCII command via TCP (socket delivery; encoder acknowledgement not read).",
+    }
+
+
 RDS_DRIVER_HANDLERS: dict[str, RDSDriver] = {
     "uecp_rds_encoders": deliver_uecp,
     # 2wcom C02 documents UECP over RS-232 and optional TCP/IP (TCP/UDP).
@@ -164,6 +193,7 @@ RDS_DRIVER_HANDLERS: dict[str, RDSDriver] = {
     # FMB50/FMB80 manual: Artistname= and Songtitle=, CR/LF terminated.
     "audemat_fmb80_fmb50": deliver_audemat_fmb,
     "breakawayone_rds": deliver_breakawayone,
+    "deva_smartgen_rds": deliver_deva_smartgen,
     "orban_optimod": deliver_orban_optimod,
 }
 
