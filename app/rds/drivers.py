@@ -177,7 +177,7 @@ async def deliver_deva_smartgen(
         raise ValueError("Deva SmartGen requires a valid TCP port.") from exc
     if not host or not 1 <= port <= 65535:
         raise ValueError("Deva SmartGen requires a valid TCP host and port.")
-    payload = f"DPSTEXT={text}\\r\\n".encode("ascii")
+    payload = f"DPSTEXT={text}\r\n".encode("ascii")
     await TCPTransport(host, port).send(payload)
     return {
         "success": True,
