@@ -1232,6 +1232,7 @@ def output_payload(item: OutputCreate, output_id: str | None = None) -> dict[str
         "spinitron_live": item.spinitron_live,
         "port": item.port, "append_newline": item.append_newline,
         "server_username": item.server_username.strip(), "server_password": item.server_password,
+        "pathfinder_slot": item.pathfinder_slot.strip(), "pathfinder_tls": item.pathfinder_tls,
         "mount": item.mount.strip(), "stream_id": item.stream_id,
         "content_type": item.content_type, "payload_template": item.payload_template,
         "enabled": item.enabled,
@@ -7259,6 +7260,10 @@ async def remove_live_override(override_id: str) -> Response:
 @app.get("/api/outputs")
 async def outputs() -> dict[str, Any]:
     items = list_outputs()
+    for item in items:
+        if item.get("output_type") == "pathfinder_core":
+            item["pathfinder_password_configured"] = bool(item.get("server_password"))
+            item.pop("server_password", None)
     return {"count": len(items), "outputs": items}
 
 
