@@ -25,6 +25,35 @@ class PlannedOutputProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("not implemented yet", result["message"])
         self.assertIn("No data was sent", result["message"])
 
+    async def test_every_planned_general_profile_fails_closed(self):
+        from app.output_registry import OUTPUT_PROFILES
+
+        planned = {
+            profile_id: profile
+            for profile_id, profile in OUTPUT_PROFILES.items()
+            if profile.adapter_status == "planned"
+        }
+        self.assertEqual(len(planned), 24)
+        for profile_id, profile in planned.items():
+            with self.subTest(profile=profile_id), patch("app.outputs.httpx.AsyncClient") as client:
+                result = await deliver_output({
+                    "id": "planned-" + profile_id,
+                    "name": profile.label,
+                    "output_type": profile_id,
+                    "transport": profile.default_transport,
+                    "method": "POST",
+                    "url": "https://example.invalid/metadata",
+                    "server_url": "https://example.invalid",
+                    "host": "127.0.0.1",
+                    "port": 9000,
+                    "file_path": "/tmp/radio-metadata-planned-output-test.txt",
+                    "payload_template": "{artist} - {title}",
+                }, {"artist": "Test Artist", "title": "Test Track"})
+                client.assert_not_called()
+                self.assertFalse(result["success"])
+                self.assertIn("not implemented yet", result["message"])
+                self.assertIn("No data was sent", result["message"])
+
 
 class ODRPadEncOutputTests(unittest.TestCase):
     def test_odr_padenc_writes_dls_and_requests_immediate_reread(self):

@@ -1,0 +1,66 @@
+# Profile Compatibility Audit
+
+**Release track:** 1.0.0-alpha.3  
+**Audit branch:** audit/profile-compatibility  
+**Baseline:** main at the time this audit branch was created
+
+This document tracks profile-by-profile compatibility work. A profile being present in a dropdown or accepted by the API does not, by itself, mean its vendor protocol is implemented or that a real device has been tested.
+
+## Current registry and UI parity
+
+| Area | Backend profiles | UI profiles | Result |
+|---|---:|---:|---|
+| Input Systems | 58 | 58 | Exact match |
+| General Output Systems | 46 | 46 | Exact match |
+| RDS Outputs | 21 | Dedicated RDS section | Separate from General Output Systems |
+
+The parity check compared the backend `InputCreate.input_type` literal values and output registry IDs against the corresponding HTML select option values in `static/app.js`. No missing or extra options were found. The RDS IDs were also checked against the General Output selector; none were present there.
+
+## Delivery implementation status
+
+### General Output Systems
+
+The registry currently labels profiles as:
+
+- **14 specialized implementations** — dedicated output adapter or explicit delivery handler.
+- **8 generic transports** — use the configurable HTTP, TCP/UDP, file/FTP, Icecast, or SHOUTcast delivery path. These are generic transport capabilities, not native vendor integrations.
+- **24 planned integrations** — selectable for configuration visibility, but delivery must fail closed and must not claim success.
+
+### RDS Outputs
+
+- **5 implemented driver registrations:** UECP, 2wcom C02, Audemat FMB50/FMB80, BreakawayOne, and Orban Optimod.
+- **16 planned profiles:** these must remain clearly marked as not implemented and must not send data through an unrelated fallback driver.
+
+The five registered RDS drivers have automated coverage, but physical encoder and firmware compatibility remains unverified until tested against hardware.
+
+## Audit gates
+
+A profile is considered verified only after the applicable checks below are complete:
+
+1. **Registry/API:** profile ID, validation, persistence, and section ownership are correct.
+2. **UI:** the profile is selectable, its correct fields appear, saved settings reload, and invalid settings show actionable errors.
+3. **Runtime:** the correct handler is selected, configuration is validated, and metadata is transformed to the expected vendor format.
+4. **Failure behavior:** offline destinations, bad credentials, malformed payloads, timeouts, and unsupported transports report failure without false success.
+5. **Automated tests:** unit and integration tests cover success and failure paths.
+6. **Live verification:** a real vendor service, automation system, or encoder confirms receipt. This is tracked separately from CI.
+
+## Work status
+
+- [x] Input backend-to-UI profile parity (58/58).
+- [x] General output backend-to-UI profile parity (46/46).
+- [x] RDS profiles remain separate from General Output Systems (21/21).
+- [ ] Audit every input profile's configuration fields, parser/handler, worker lifecycle, and error paths.
+- [ ] Audit every general output profile's adapter or generic transport, payload, and failure handling.
+- [ ] Audit every RDS driver's protocol, transport restrictions, and failure handling.
+- [x] Add regression coverage that all 24 planned general outputs fail closed without sending data.
+- [x] Add regression coverage that all 16 planned RDS profiles fail closed without invoking a transport.
+- [ ] Add or strengthen automated regression tests for remaining uncovered success, configuration, and failure paths.
+- [ ] Perform live integration tests where access to the corresponding system or hardware is available.
+
+## Latest CI result
+
+The audit branch pull request passed GitHub Actions run 1608: **766 tests passed**, including the dashboard JavaScript syntax check. This confirms the automated regression suite only; live vendor and hardware tests remain outstanding.
+
+## Important reporting rule
+
+Do not describe a selectable or generic profile as a completed native integration. Do not describe CI success as proof of real-world vendor or hardware compatibility. Keep RDS profiles, settings, and drivers exclusively in the dedicated RDS Outputs area.
