@@ -72,10 +72,52 @@ async def deliver_orban_optimod(
     }
 
 
+async def deliver_audemat_fmb(
+    destination: dict[str, Any],
+    profile: dict[str, Any],
+    metadata: dict[str, Any],
+    sequence: int,
+) -> dict[str, Any]:
+    """Send documented FMB50/FMB80 automation ASCII commands.
+
+    The encoder must first be configured to accept ASCII on the selected UDP
+    port or serial input. Its default automation command labels are
+    Artistname and Songtitle; the device uses these fields to build its
+    configured dynamic PS/RT formats.
+    """
+    del profile, sequence
+    artist = to_rds_ascii(metadata.get("artist") or "", max_length=64)
+    title = to_rds_ascii(metadata.get("title") or "", max_length=64)
+    if not title:
+        raise ValueError("Now-playing metadata must include a title before RDS transmission.")
+    commands = []
+    if artist:
+        commands.append(f"Artistname={artist}")
+    commands.append(f"Songtitle={title}")
+    payload = ("\\r\\n".join(commands) + "\\r\\n").encode("ascii")
+
+    transport_name = str(destination.get("transport") or "").lower()
+    if transport_name == "udp":
+        transport = UDPTransport(destination["host"], destination["port"])
+    elif transport_name == "serial":
+        transport = SerialTransport(
+            destination["serial_port"],
+            baudrate=int(destination.get("baud_rate") or 9600),
+        )
+    else:
+        raise ValueError("Audemat FMB50/FMB80 automation ASCII requires UDP or serial transport.")
+    await transport.send(payload)
+    return {
+        "success": True,
+        "status_code": None,
+        "message": f"Sent Audemat Artistname/Songtitle ASCII commands via {transport_name.upper()}.",
+    }
+
+
 RDS_DRIVER_HANDLERS: dict[str, RDSDriver] = {
     "uecp_rds_encoders": deliver_uecp,
     # 2wcom C02 documents UECP over RS-232 and optional TCP/IP (TCP/UDP).
-    "2wcom_c02_rds": deliver_uecp,
+    "2wcom_c02_rds": deliver_uecp,\n    # FMB50/FMB80 manual: Artistname= and Songtitle=, CR/LF terminated.\n    "audemat_fmb80_fmb50": deliver_audemat_fmb,
     "orban_optimod": deliver_orban_optimod,
 }
 
