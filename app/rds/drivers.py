@@ -5,6 +5,10 @@ Unknown or planned vendor profiles must fail closed in the dispatcher.
 """
 from __future__ import annotations
 
+import asyncio
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 from collections.abc import Awaitable, Callable
 from typing import Any
 
