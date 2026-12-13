@@ -730,6 +730,21 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
         return await deliver_wordpress_plugin(destination, metadata)
     if destination.get("output_type") == "omnia9_streaming":
         return await deliver_omnia9_streaming(destination, metadata)
+    if destination.get("output_type") == "orban_opticodec":
+        if transport != "tcp":
+            return {"success": False, "status_code": None, "message": "Orban Opticodec-PC requires TCP/IP delivery."}
+        artist = str(metadata.get("artist") or "").strip()
+        title = str(metadata.get("title") or "").strip()
+        if not artist or not title:
+            return {"success": False, "status_code": None, "message": "Orban Opticodec-PC requires both artist and title; no TCP data was sent."}
+        event = ET.Element("event")
+        ET.SubElement(event, "artist").text = artist
+        ET.SubElement(event, "title").text = title
+        artwork = str(metadata.get("artwork_url") or metadata.get("art") or "").strip()
+        if artwork:
+            ET.SubElement(event, "image").text = artwork
+        body = ET.tostring(event, encoding="unicode")
+        content_type = "application/xml"
     if destination.get("output_type") == "odr_padenc_itel":
         if transport != "file":
             return {"success": False, "status_code": None, "message": "ODR-PadEnc currently requires local file delivery to its DLS text file; the ITEL network protocol is not implemented."}
@@ -827,7 +842,7 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
             writer = None
             try:
                 reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=5.0)
-                writer.write(payload + (b"\n" if destination.get("append_newline", True) else b""))
+                writer.write(payload + (b"\n" if destination.get("output_type") != "orban_opticodec" and destination.get("append_newline", True) else b""))
                 await asyncio.wait_for(writer.drain(), timeout=5.0)
                 return {"success": True, "status_code": None, "message": f"Sent {len(payload)} bytes over TCP to {host}:{port}."}
             except (OSError, asyncio.TimeoutError) as exc:
