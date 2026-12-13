@@ -63,7 +63,7 @@ async def deliver_orban_optimod(
     if not title:
         raise ValueError("Now-playing metadata must include a title before RDS transmission.")
     text = to_rds_ascii(f"{artist} - {title}" if artist else title, max_length=256)
-    payload = f"DPS={text}\\r\\nRT={text[:128]}\\r\\n".encode("ascii")
+    payload = f"DPS={text}\r\nRT={text[:128]}\r\n".encode("ascii")
     await TCPTransport(destination["host"], destination["port"]).send(payload)
     return {
         "success": True,
