@@ -31,6 +31,30 @@ class OutputRegistryTests(unittest.TestCase):
                 self.assertEqual(profile.profile_id, profile_id)
                 self.assertEqual(profile.section, "rds_outputs")
 
+    def test_general_output_ui_profiles_and_default_transports_match_registry(self):
+        from pathlib import Path
+        import re
+
+        app_js = (Path(__file__).resolve().parents[1] / "static" / "app.js").read_text(encoding="utf-8")
+        selector_start = app_js.index('<select name="output_type"')
+        selector_end = app_js.index("</select>", selector_start)
+        ui_profiles = set(re.findall(
+            r'<option value="([a-z0-9_]+)"',
+            app_js[selector_start:selector_end],
+        ))
+        self.assertEqual(ui_profiles, OUTPUT_PROFILE_TYPES)
+
+        mapping_start = app_js.index("const profileTransports={")
+        mapping_end = app_js.index("};profileSelector.onchange", mapping_start)
+        ui_transports = dict(re.findall(
+            r'([a-z0-9_]+):"([a-z]+)"',
+            app_js[mapping_start:mapping_end],
+        ))
+        self.assertEqual(set(ui_transports), OUTPUT_PROFILE_TYPES)
+        for profile_id, profile in OUTPUT_PROFILES.items():
+            with self.subTest(profile_id=profile_id):
+                self.assertEqual(ui_transports[profile_id], profile.default_transport)
+
     def test_only_verified_rds_drivers_are_marked_implemented(self):
         self.assertEqual(RDS_OUTPUT_PROFILES["uecp_rds_encoders"].adapter_status, "implemented")
         self.assertEqual(RDS_OUTPUT_PROFILES["2wcom_c02_rds"].adapter_status, "implemented")
