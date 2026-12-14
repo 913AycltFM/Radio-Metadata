@@ -281,7 +281,7 @@ async def check_ftp_destination(destination: dict[str, Any]) -> dict[str, Any]:
     remote_path = str(destination.get("ftp_remote_path") or "").strip()
     try:
         port = int(destination.get("ftp_port") or 21)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         port = 0
     if not host or not username or not password or not remote_path.startswith("/") or not 1 <= port <= 65535:
         return {"success": False, "reachable": False, "status_code": None, "message": "FTP requires a host, username, password, valid port, and absolute remote file path."}
@@ -413,7 +413,7 @@ async def deliver_tundracast(destination: dict[str, Any], metadata: dict[str, An
     host = str(destination.get("host") or "").strip()
     try:
         port = int(destination.get("port") or 2082)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         port = 0
     group = str(destination.get("tundracast_group") or "MUSIC").strip()
     cut_id = str(metadata.get("playout_id") or metadata.get("record_id") or metadata.get("external_id") or "").strip()
@@ -874,7 +874,7 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
         remote_path = str(destination.get("ftp_remote_path") or "").strip()
         try:
             port = int(destination.get("ftp_port") or 21)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             port = 0
         if not host or not username or not password or not remote_path.startswith("/") or not 1 <= port <= 65535:
             return {"success": False, "status_code": None, "message": "FTP requires a host, username, password, valid port, and absolute remote file path."}
