@@ -1442,3 +1442,36 @@ class GenericNetworkOutputValidationTests(unittest.IsolatedAsyncioTestCase):
         connect.assert_not_called()
         self.assertFalse(result["success"])
         self.assertIn("host or port is not configured", result["message"])
+
+
+    async def test_overflowing_ports_fail_before_ftp_udp_or_pathfinder_network_io(self):
+        with patch("app.outputs.ftplib.FTP") as ftp:
+            ftp_result = await deliver_output({
+                "transport": "ftp", "ftp_host": "example.invalid",
+                "ftp_username": "user", "ftp_password": "secret",
+                "ftp_remote_path": "/metadata.txt", "ftp_port": float("inf"),
+            }, {"artist": "Test", "title": "Track"})
+        ftp.assert_not_called()
+        self.assertFalse(ftp_result["success"])
+        self.assertIn("valid port", ftp_result["message"])
+
+        with patch("app.outputs.asyncio.get_running_loop") as get_loop:
+            udp_result = await deliver_output({
+                "output_type": "tundracast", "transport": "udp",
+                "host": "127.0.0.1", "port": float("inf"),
+                "tundracast_group": "MUSIC",
+            }, {"artist": "Test", "title": "Track", "playout_id": "cut-1"})
+        get_loop.assert_not_called()
+        self.assertFalse(udp_result["success"])
+        self.assertIn("MCS host and UDP metadata port", udp_result["message"])
+
+        with patch("app.outputs.asyncio.open_connection") as connect:
+            pathfinder_result = await deliver_output({
+                "output_type": "pathfinder_core", "transport": "tcp",
+                "host": "127.0.0.1", "port": float("inf"),
+                "server_username": "user", "server_password": "secret",
+                "pathfinder_slot": "NowPlaying",
+            }, {"artist": "Test", "title": "Track"})
+        connect.assert_not_called()
+        self.assertFalse(pathfinder_result["success"])
+        self.assertIn("valid host", pathfinder_result["message"])
