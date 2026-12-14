@@ -5930,10 +5930,10 @@ async def update_input(input_id: str, item: InputUpdate) -> dict[str, Any]:
         # Revoke credentials tied to the previous connector type. An empty
         # string intentionally clears the database's COALESCE-preserved hash.
         payload["webhook_secret_hash"] = ""
-    if item.input_type in {"http", "acrcloud", "nprmetapub", "spinitron", "openweather", "breakawaycd"} and existing.get("input_config"):
+    if item.input_type in {"http", "vendor_profile", "arrakis_apex", "dalet_galaxy", "genesys", "iautomate_radio", "live365", "radio_cloud", "acrcloud", "nprmetapub", "spinitron", "openweather", "breakawaycd"} and existing.get("input_config"):
         previous_config = json.loads(existing["input_config"] or "{}")
         next_config = json.loads(payload["input_config"])
-        if item.input_type == "http" and item.auth_type == previous_config.get("auth_type"):
+        if item.input_type in {"http", "vendor_profile", "arrakis_apex", "dalet_galaxy", "genesys", "iautomate_radio", "live365", "radio_cloud"} and item.auth_type == previous_config.get("auth_type") and item.auth_type in {"bearer", "basic"}:
             secrets_to_keep = ("auth_token", "auth_username", "auth_password")
         elif item.input_type == "acrcloud":
             secrets_to_keep = ("acrcloud_access_key", "acrcloud_access_secret")
