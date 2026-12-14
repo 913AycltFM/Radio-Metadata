@@ -70,6 +70,7 @@ last_scheduled_state: dict[str, str | None] = {}
 last_live_override_state: dict[str, str | None] = {}
 last_input_schedule_state: dict[str, str | None] = {}
 last_rds_sequence: dict[str, int] = {}
+rds_output_locks: dict[str, asyncio.Lock] = {}
 logger = logging.getLogger("radio_metadata.outputs")
 UPDATE_STATUS_FILE = Path(os.getenv("RADIO_METADATA_UPDATE_STATUS", "/var/lib/radio-metadata/update-status.json"))
 GITHUB_REPO = "913AycltFM/radio-metadata"
@@ -1224,34 +1225,39 @@ async def dispatch_rds_metadata(metadata: dict[str, Any]) -> None:
     for destination in list_rds_outputs():
         if not destination.get("enabled") or destination.get("station_id", "*") not in {"*", station_id}:
             continue
-        selected_profile = str(destination.get("encoder_profile") or "uecp_rds_encoders")
-        driver = get_rds_driver(selected_profile)
-        sequence = last_rds_sequence.get(destination["id"], 0)
-        if driver is None:
-            result = {
-                "success": False,
-                "status_code": None,
-                "message": (
-                    f"Encoder profile '{selected_profile}' is selectable but has no verified "
-                    "vendor-specific driver yet. No data was sent; choose UECP RDS Encoders "
-                    "only when the target encoder is configured for UECP."
-                ),
-            }
-        else:
-            try:
-                result = await driver(destination, profile, metadata, sequence)
-                if selected_profile in {"uecp_rds_encoders", "2wcom_c02_rds"} and result.get("success"):
-                    last_rds_sequence[destination["id"]] = (sequence + 1) % 256
-            except Exception as exc:
-                result = {"success": False, "status_code": None, "message": str(exc)[:500]}
-        record_output_log(
-            {"id": "rds-" + destination["id"], "name": "RDS: " + destination["name"]},
-            metadata, result, datetime.now(timezone.utc).isoformat(),
-        )
-        if result["success"]:
-            logger.info("RDS output %s delivered metadata for station %s", destination["name"], station_id)
-        else:
-            logger.warning("RDS output %s failed or was skipped for station %s: %s", destination["name"], station_id, result["message"])
+        output_id = str(destination["id"])
+        # Serialize sends per encoder so overlapping station updates cannot reuse
+        # a UECP sequence number or arrive out of order at the same destination.
+        lock = rds_output_locks.setdefault(output_id, asyncio.Lock())
+        async with lock:
+            selected_profile = str(destination.get("encoder_profile") or "uecp_rds_encoders")
+            driver = get_rds_driver(selected_profile)
+            sequence = last_rds_sequence.get(output_id, 0)
+            if driver is None:
+                result = {
+                    "success": False,
+                    "status_code": None,
+                    "message": (
+                        f"Encoder profile '{selected_profile}' is selectable but has no verified "
+                        "vendor-specific driver yet. No data was sent; choose UECP RDS Encoders "
+                        "only when the target encoder is configured for UECP."
+                    ),
+                }
+            else:
+                try:
+                    result = await driver(destination, profile, metadata, sequence)
+                    if selected_profile in {"uecp_rds_encoders", "2wcom_c02_rds"} and result.get("success"):
+                        last_rds_sequence[output_id] = (sequence + 1) % 256
+                except Exception as exc:
+                    result = {"success": False, "status_code": None, "message": str(exc)[:500]}
+            record_output_log(
+                {"id": "rds-" + output_id, "name": "RDS: " + destination["name"]},
+                metadata, result, datetime.now(timezone.utc).isoformat(),
+            )
+            if result["success"]:
+                logger.info("RDS output %s delivered metadata for station %s", destination["name"], station_id)
+            else:
+                logger.warning("RDS output %s failed or was skipped for station %s: %s", destination["name"], station_id, result["message"])
 
 
 async def dispatch_metadata(metadata: dict[str, Any]) -> None:
