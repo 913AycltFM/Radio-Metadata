@@ -57,5 +57,22 @@ class UECPFrameTests(unittest.TestCase):
             decode_frame(bytes((0xFE, 0xFD, 0x03, 0xFF)))
 
 
+    def test_rejects_truncated_escape_sequence(self):
+        with self.assertRaisesRegex(UECPFrameError, "Incomplete UECP escape"):
+            decode_frame(bytes((0xFE, 0x00, 0x00, 0x00, 0x01, 0xFD, 0xFF)))
+
+    def test_rejects_unescaped_delimiter_inside_frame(self):
+        with self.assertRaisesRegex(UECPFrameError, "Unescaped UECP frame delimiter"):
+            decode_frame(bytes((0xFE, 0x00, 0x00, 0x00, 0x01, 0xFE, 0x00, 0x00, 0xFF)))
+
+    def test_rejects_declared_message_length_mismatch(self):
+        frame = bytearray(encode_frame(b"abc"))
+        # Change the declared message length while retaining the original body and CRC.
+        body_index = 1
+        frame[body_index + 3] = 2
+        with self.assertRaisesRegex(UECPFrameError, "message length mismatch"):
+            decode_frame(bytes(frame))
+
+
 if __name__ == "__main__":
     unittest.main()
