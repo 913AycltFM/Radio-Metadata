@@ -22,6 +22,30 @@ class InputConnectionTestApiTests(unittest.TestCase):
             "poll_interval_seconds": 15,
         }
 
+    def test_editing_push_inputs_preserves_existing_token_hash(self):
+        token_types = ("webhook", "radioboss", "mairlist", "megaseg", "nextkast", "zenon")
+        for input_type in token_types:
+            with self.subTest(input_type=input_type):
+                existing = {
+                    "id": "saved-input",
+                    "input_type": input_type,
+                    "webhook_secret_hash": "existing-sha256-hash",
+                }
+                payload = self.payload()
+                payload["input_type"] = input_type
+                with patch("app.database.get_input", return_value=existing), \
+                     patch.object(main, "input_payload", return_value={
+                         "id": "saved-input", "input_type": input_type,
+                         "webhook_secret_hash": None,
+                     }), \
+                     patch.object(main, "save_input", side_effect=lambda value: value) as save:
+                    response = self.client.put("/api/inputs/saved-input", json=payload)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(
+                    save.call_args.args[0]["webhook_secret_hash"],
+                    "existing-sha256-hash",
+                )
+
     def test_connection_test_returns_metadata_without_saving_input(self):
         received_at = datetime.now(timezone.utc).isoformat()
         fake_result = {
