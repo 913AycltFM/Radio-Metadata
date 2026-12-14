@@ -144,7 +144,7 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         ):
             await main.dispatch_rds_metadata({"id": "main", "artist": "Test Artist", "title": "Test Song"})
         serial_transport.assert_called_once_with("/dev/ttyUSB0", baudrate=19200)
-        sender.assert_awaited_once_with(b"Artistname=Test Artist\\r\\nSongtitle=Test Song\\r\\n")
+        sender.assert_awaited_once_with(b"Artistname=Test Artist\r\nSongtitle=Test Song\r\n")
         self.assertTrue(record.call_args.args[2]["success"])
 
     async def test_audemat_fmb_rejects_missing_title_without_sending(self):
