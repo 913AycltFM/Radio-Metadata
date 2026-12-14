@@ -7237,6 +7237,8 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
     saved = save_output(payload)
     saved.pop("server_password", None)
     saved["pathfinder_password_configured"] = bool(payload.get("server_password"))
+    saved.pop("ftp_password", None)
+    saved["ftp_password_configured"] = bool(payload.get("ftp_password"))
     saved.pop("cadence_client_secret", None)
     saved.pop("ftp_password", None)
     saved["ftp_password_configured"] = bool(payload.get("ftp_password"))
