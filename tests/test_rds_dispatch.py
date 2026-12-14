@@ -331,6 +331,54 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("No data was sent", result["message"])
 
 
+    async def test_dispatch_sends_uecp_frame_over_serial_rs232(self):
+        output = {
+            "id": "uecp-serial", "name": "UECP RS-232", "station_id": "main",
+            "encoder_profile": "uecp_rds_encoders", "protocol": "uecp",
+            "transport": "serial", "serial_port": "/dev/ttyUSB1", "baud_rate": 38400,
+            "enabled": True, "site_address": 7, "encoder_address": 3,
+        }
+        sender = AsyncMock()
+        transport = Mock()
+        transport.send = sender
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.SerialTransport", return_value=transport) as serial_transport,
+            patch.object(main, "record_output_log") as record,
+        ):
+            main.last_rds_sequence.pop("uecp-serial", None)
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Test Artist", "title": "Test Song"})
+        serial_transport.assert_called_once_with("/dev/ttyUSB1", baudrate=38400)
+        sender.assert_awaited_once()
+        frame = decode_frame(sender.await_args.args[0])
+        self.assertEqual((frame.site_address, frame.encoder_address, frame.sequence), (7, 3, 0))
+        self.assertTrue(record.call_args.args[2]["success"])
+
+    async def test_dispatch_sends_uecp_frame_over_udp(self):
+        output = {
+            "id": "uecp-udp", "name": "UECP UDP", "station_id": "main",
+            "encoder_profile": "uecp_rds_encoders", "protocol": "uecp",
+            "transport": "udp", "host": "127.0.0.1", "port": 15000,
+            "enabled": True, "site_address": 5, "encoder_address": 2,
+        }
+        sender = AsyncMock()
+        transport = Mock()
+        transport.send = sender
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.UDPTransport", return_value=transport),
+            patch.object(main, "record_output_log") as record,
+        ):
+            main.last_rds_sequence.pop("uecp-udp", None)
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Test Artist", "title": "Test Song"})
+        sender.assert_awaited_once()
+        frame = decode_frame(sender.await_args.args[0])
+        self.assertEqual((frame.site_address, frame.encoder_address, frame.sequence), (5, 2, 0))
+        self.assertTrue(record.call_args.args[2]["success"])
+
+
 class RDSOutputDatabaseTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
