@@ -487,6 +487,47 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(not call.args[2]["success"] for call in record.call_args_list))
 
 
+    async def test_breakawayone_url_error_is_logged_as_failed_delivery(self):
+        from urllib.error import URLError
+        output = {
+            "id": "breakaway-offline", "name": "BreakawayOne offline", "station_id": "main",
+            "encoder_profile": "breakawayone_rds", "protocol": "breakawayone_http",
+            "transport": "tcp", "host": "127.0.0.1", "port": 8282,
+            "fm_core": "fm1", "enabled": True,
+        }
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.urlopen", side_effect=URLError("connection refused")),
+            patch.object(main, "record_output_log") as record,
+        ):
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": "Song"})
+        result = record.call_args.args[2]
+        self.assertFalse(result["success"])
+        self.assertIn("BreakawayOne HTTP Access request failed", result["message"])
+        self.assertIn("connection refused", result["message"])
+
+    async def test_audemat_udp_transport_error_is_logged_as_failed_delivery(self):
+        output = {
+            "id": "audemat-udp-offline", "name": "Audemat UDP", "station_id": "main",
+            "encoder_profile": "audemat_fmb80_fmb50", "protocol": "audemat_ascii",
+            "transport": "udp", "host": "127.0.0.1", "port": 15000, "enabled": True,
+        }
+        transport = Mock()
+        transport.send = AsyncMock(side_effect=OSError("network unreachable"))
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.UDPTransport", return_value=transport),
+            patch.object(main, "record_output_log") as record,
+        ):
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": "Song"})
+        transport.send.assert_awaited_once()
+        result = record.call_args.args[2]
+        self.assertFalse(result["success"])
+        self.assertIn("network unreachable", result["message"])
+
+
 class RDSOutputDatabaseTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
