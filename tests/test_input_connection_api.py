@@ -48,6 +48,25 @@ class InputConnectionTestApiTests(unittest.TestCase):
                     "existing-sha256-hash",
                 )
 
+    def test_tcp_listener_port_registry_includes_every_active_manager(self):
+        maps = (
+            main.megaseg_servers, main.myriadocp_tcp_servers, main.playoutone_servers,
+            main.skylla_servers, main.rcszetta_servers, main.rcsnexgen_servers,
+            main.scottstudio_servers, main.xdevel_servers, main.wideorbit_servers,
+        )
+        sentinels = []
+        try:
+            for index, mapping in enumerate(maps):
+                port = 31000 + index
+                server = type("FakeServer", (), {"sockets": [type("FakeSocket", (), {"getsockname": lambda self, p=port: ("127.0.0.1", p)})()]})()
+                key = f"port-audit-{index}"
+                mapping[key] = server
+                sentinels.append((mapping, key))
+            self.assertEqual(main._occupied_tcp_listener_ports(), set(range(31000, 31000 + len(maps))))
+        finally:
+            for mapping, key in sentinels:
+                mapping.pop(key, None)
+
     def test_openweather_blank_coordinates_remain_unset_in_form_payload(self):
         source = Path("static/app.js").read_text(encoding="utf-8")
         self.assertIn(
