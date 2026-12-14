@@ -116,6 +116,52 @@ class RDSOutputAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["output"]["id"], "studio-encoder")
         self.assertEqual(result["output"]["transport"], "tcp")
 
+    async def test_tcp_connection_test_reports_transport_only_and_sends_no_command(self):
+        writer = unittest.mock.MagicMock()
+        writer.close = unittest.mock.Mock()
+        writer.wait_closed = unittest.mock.AsyncMock()
+        reader = object()
+        with patch.object(main, "get_rds_output", return_value={
+            "id": "tcp-test", "transport": "tcp", "host": "192.0.2.10", "port": 10001,
+        }), patch("asyncio.open_connection", new=unittest.mock.AsyncMock(return_value=(reader, writer))) as connect:
+            result = await main.test_rds_output("tcp-test")
+        self.assertTrue(result["success"])
+        self.assertIn("No encoder command was sent", result["message"])
+        connect.assert_awaited_once_with("192.0.2.10", 10001)
+        writer.write.assert_not_called()
+
+    async def test_udp_connection_test_only_resolves_target_without_sending_datagram(self):
+        with patch.object(main, "get_rds_output", return_value={
+            "id": "udp-test", "transport": "udp", "host": "encoder.example", "port": 5001,
+        }), patch("socket.getaddrinfo", return_value=[("resolved",)] ) as resolve:
+            result = await main.test_rds_output("udp-test")
+        self.assertTrue(result["success"])
+        self.assertIn("no datagram was sent", result["message"])
+        resolve.assert_called_once()
+
+    async def test_serial_connection_test_opens_and_closes_without_writing(self):
+        connection = unittest.mock.MagicMock()
+        serial_module = unittest.mock.MagicMock()
+        serial_module.Serial.return_value = connection
+        with patch.object(main, "get_rds_output", return_value={
+            "id": "serial-test", "transport": "serial",
+            "serial_port": "/dev/ttyUSB0", "baud_rate": 19200,
+        }), patch.dict("sys.modules", {"serial": serial_module}):
+            result = await main.test_rds_output("serial-test")
+        self.assertTrue(result["success"])
+        self.assertIn("No encoder command or data was sent", result["message"])
+        serial_module.Serial.assert_called_once_with(
+            "/dev/ttyUSB0", 19200, timeout=1, write_timeout=1,
+        )
+        connection.write.assert_not_called()
+        connection.close.assert_called_once()
+
+    async def test_connection_test_returns_404_for_missing_rds_output(self):
+        with patch.object(main, "get_rds_output", return_value=None):
+            with self.assertRaises(HTTPException) as raised:
+                await main.test_rds_output("missing")
+        self.assertEqual(raised.exception.status_code, 404)
+
     async def test_delete_missing_output_returns_404(self):
         with patch.object(main, "delete_rds_output", return_value=False):
             with self.assertRaises(HTTPException) as raised:
