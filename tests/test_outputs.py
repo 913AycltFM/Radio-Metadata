@@ -1410,3 +1410,35 @@ class StreamingServerMetadataDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[0]["params"]["sid"], "2")
         self.assertEqual(calls[0]["params"]["mode"], "updinfo")
         self.assertEqual(calls[0]["params"]["pass"], "wrong")
+
+
+class GenericNetworkOutputValidationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_tcp_rejects_non_numeric_port_without_connecting(self):
+        with patch("app.outputs.asyncio.open_connection") as connect:
+            result = await deliver_output({
+                "output_type": "custom_tcp_udp", "transport": "tcp",
+                "host": "127.0.0.1", "port": "not-a-port",
+            }, {"artist": "Test", "title": "Track"})
+        connect.assert_not_called()
+        self.assertFalse(result["success"])
+        self.assertIn("integer between 1 and 65535", result["message"])
+
+    async def test_udp_rejects_non_numeric_port_without_resolving(self):
+        with patch("app.outputs.asyncio.get_running_loop") as get_loop:
+            result = await deliver_output({
+                "output_type": "custom_tcp_udp", "transport": "udp",
+                "host": "127.0.0.1", "port": "not-a-port",
+            }, {"artist": "Test", "title": "Track"})
+        get_loop.assert_not_called()
+        self.assertFalse(result["success"])
+        self.assertIn("integer between 1 and 65535", result["message"])
+
+    async def test_tcp_rejects_out_of_range_port_without_connecting(self):
+        with patch("app.outputs.asyncio.open_connection") as connect:
+            result = await deliver_output({
+                "output_type": "custom_tcp_udp", "transport": "tcp",
+                "host": "127.0.0.1", "port": 70000,
+            }, {"artist": "Test", "title": "Track"})
+        connect.assert_not_called()
+        self.assertFalse(result["success"])
+        self.assertIn("host or port is not configured", result["message"])
