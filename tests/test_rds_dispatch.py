@@ -126,6 +126,27 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         sender.assert_awaited_once_with(b"Artistname=Beyonce\r\nSongtitle=Cafe\r\n")
         self.assertTrue(record.call_args.args[2]["success"])
 
+    async def test_dispatch_sends_audemat_fmb_ascii_metadata_over_serial(self):
+        output = {
+            "id": "audemat-serial", "name": "Audemat FMB50 USB", "station_id": "main",
+            "encoder_profile": "audemat_fmb80_fmb50", "protocol": "audemat_ascii",
+            "transport": "serial", "serial_port": "/dev/ttyUSB0", "baud_rate": 19200,
+            "enabled": True,
+        }
+        sender = AsyncMock()
+        transport = Mock()
+        transport.send = sender
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.SerialTransport", return_value=transport) as serial_transport,
+            patch.object(main, "record_output_log") as record,
+        ):
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Test Artist", "title": "Test Song"})
+        serial_transport.assert_called_once_with("/dev/ttyUSB0", baudrate=19200)
+        sender.assert_awaited_once_with(b"Artistname=Test Artist\\r\\nSongtitle=Test Song\\r\\n")
+        self.assertTrue(record.call_args.args[2]["success"])
+
     async def test_audemat_fmb_rejects_missing_title_without_sending(self):
         output = {
             "id": "audemat-main", "name": "Audemat FMB80", "station_id": "main",
