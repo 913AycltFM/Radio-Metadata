@@ -47,6 +47,24 @@ class InputConnectionTestApiTests(unittest.TestCase):
                     "existing-sha256-hash",
                 )
 
+    def test_changing_input_type_clears_previous_push_token_hash(self):
+        existing = {
+            "id": "saved-input",
+            "input_type": "webhook",
+            "webhook_secret_hash": "old-sha256-hash",
+        }
+        payload = self.payload()
+        payload["input_type"] = "azuracast"
+        with patch("app.database.get_input", return_value=existing), \
+             patch.object(main, "input_payload", return_value={
+                 "id": "saved-input", "input_type": "azuracast",
+                 "webhook_secret_hash": None,
+             }), \
+             patch.object(main, "save_input", side_effect=lambda value: value) as save:
+            response = self.client.put("/api/inputs/saved-input", json=payload)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(save.call_args.args[0]["webhook_secret_hash"], "")
+
     def test_connection_test_returns_metadata_without_saving_input(self):
         received_at = datetime.now(timezone.utc).isoformat()
         fake_result = {
