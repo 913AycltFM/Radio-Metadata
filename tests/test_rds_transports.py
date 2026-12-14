@@ -72,3 +72,25 @@ class RdsTransportTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    async def test_serial_short_write_is_reported_as_transport_error(self):
+        connection = Mock()
+        connection.__enter__ = Mock(return_value=connection)
+        connection.__exit__ = Mock(return_value=False)
+        connection.write.return_value = 2
+        serial_module = types.SimpleNamespace(
+            Serial=Mock(return_value=connection),
+            EIGHTBITS=8, PARITY_NONE="N", STOPBITS_ONE=1,
+        )
+        with patch.dict(sys.modules, {"serial": serial_module}):
+            with self.assertRaisesRegex(TransportError, "Short serial write"):
+                await SerialTransport("/dev/ttyUSB0").send(b"serial-data")
+
+    async def test_udp_rejects_payload_larger_than_datagram_limit(self):
+        with self.assertRaisesRegex(ValueError, "maximum supported datagram"):
+            await UDPTransport("127.0.0.1", 1234).send(b"x" * 65508)
+
+    async def test_tcp_rejects_invalid_port_before_connecting(self):
+        with self.assertRaisesRegex(ValueError, "valid TCP port"):
+            TCPTransport("127.0.0.1", 0)
