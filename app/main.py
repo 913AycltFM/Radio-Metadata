@@ -3966,7 +3966,11 @@ async def scottstudio_listener_loop() -> None:
                     await server.wait_closed()
                     scottstudio_servers.pop(input_id, None)
                     scottstudio_server_configs.pop(input_id, None)
-            occupied = _occupied_tcp_listener_ports()
+            occupied = {
+                sock.getsockname()[1]
+                for server in [*playoutone_servers.values(), *skylla_servers.values(), *rcszetta_servers.values(), *rcsnexgen_servers.values(), *scottstudio_servers.values()]
+                for sock in (server.sockets or [])
+            }
             for input_id, source in desired.items():
                 if input_id in scottstudio_servers:
                     continue
@@ -4488,6 +4492,54 @@ async def xdevel_udp_listener_loop() -> None:
                     transport.close()
                     xdevel_udp_transports.pop(input_id, None)
                     xdevel_udp_configs.pop(input_id, None)
+            occupied = {sock[1] for transport in xdevel_udp_transports.values()
+                        if (sock := transport.get_extra_info("sockname"))}
+            for input_id, source in desired.items():
+                if input_id in xdevel_udp_transports:
+                    continue
+                config = json.loads(source.get("input_config") or "{}")
+                port = int(config.get("xdevel_port") or 3603)
+                if port in occupied:
+                    logger.error("Xdevel UDP input %s cannot bind port %s because it is already in use.", input_id, port)
+                    continue
+                try:
+                    transport, _ = await loop.create_datagram_endpoint(
+                        lambda current=source: XdevelUDPReceiver(current),
+                        local_addr=(os.getenv("RADIO_METADATA_BIND_HOST", "0.0.0.0"), port))
+                    xdevel_udp_transports[input_id] = transport
+                    xdevel_udp_configs[input_id] = json.dumps({"input_config": source.get("input_config"), "station_id": source.get("station_id")}, sort_keys=True)
+                    occupied.add(port)
+                    logger.info("Xdevel X-Automation input %s listening on UDP port %s.", input_id, port)
+                except OSError as exc:
+                    logger.error("Unable to bind Xdevel UDP input %s to port %s: %s", input_id, port, exc)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Xdevel UDP listener manager failed")
+        await asyncio.sleep(5)
+
+
+async def wideorbit_listener_loop() -> None:
+    """Maintain current and optional upcoming TCP listeners for WideOrbit inputs."""
+    while True:
+        try:
+            configured = _configured_wideorbit_inputs()
+            desired: dict[str, tuple[dict[str, Any], str, int]] = {}
+            for source, now_port, upcoming_port in configured:
+                desired[f'{source["id"]}:now'] = (source, "nowplaying", now_port)
+                if upcoming_port is not None:
+                    desired[f'{source["id"]}:upcoming'] = (source, "upcoming", upcoming_port)
+            for key, server in list(wideorbit_servers.items()):
+                entry = desired.get(key)
+                signature = json.dumps({
+                    "input_config": entry[0].get("input_config"), "station_id": entry[0].get("station_id"),
+                    "event_kind": entry[1], "port": entry[2],
+                }, sort_keys=True) if entry else ""
+                if not entry or wideorbit_server_configs.get(key) != signature:
+                    server.close()
+                    await server.wait_closed()
+                    wideorbit_servers.pop(key, None)
+                    wideorbit_server_configs.pop(key, None)
             occupied = _occupied_tcp_listener_ports()
             for key, (source, event_kind, port) in desired.items():
                 if key in wideorbit_servers:
@@ -4959,6 +5011,197 @@ async def playoutone_listener_loop() -> None:
                     playoutone_server_configs.pop(input_id, None)
             occupied = _occupied_tcp_listener_ports()
             for input_id, source in desired.items():
+                if input_id in playoutone_servers:
+                    continue
+                config = json.loads(source.get("input_config") or "{}")
+                port = int(config.get("playoutone_port") or 3601)
+                if port in occupied:
+                    logger.error("PlayoutONE input %s cannot bind TCP port %s because it is already in use by another configured input.", input_id, port)
+                    continue
+                try:
+                    server = await asyncio.start_server(
+                        lambda reader, writer, current=source: handle_playoutone_client(reader, writer, current),
+                        host=os.getenv("RADIO_METADATA_BIND_HOST", "0.0.0.0"),
+                        port=port,
+                        limit=65536,
+                    )
+                    playoutone_servers[input_id] = server
+                    playoutone_server_configs[input_id] = json.dumps(source.get("input_config") or "{}", sort_keys=True)
+                    occupied.add(port)
+                    logger.info("PlayoutONE Pro input %s listening on TCP port %s.", input_id, port)
+                except OSError as exc:
+                    logger.error("Unable to start PlayoutONE input %s on TCP port %s: %s", input_id, port, exc)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("PlayoutONE TCP listener manager failed")
+        await asyncio.sleep(5)
+
+
+async def _process_breakawaycd_message(source: dict[str, Any], payload: bytes) -> None:
+    """Parse one configurable JSON MQTT message into station metadata."""
+    try:
+        data = json.loads(payload.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("MQTT payload must be a JSON object.")
+        config = json.loads(source.get("input_config") or "{}")
+        if not isinstance(config, dict):
+            raise ValueError("MQTT input configuration must be a JSON object.")
+        mapping = config.get("mqtt_mapping")
+        if mapping is None:
+            mapping = {"title": "title"}
+        if not isinstance(mapping, dict):
+            raise ValueError("MQTT field mapping must be a JSON object.")
+        allowed_fields = {"artist", "title", "album", "art", "duration", "asset_type", "dj", "next_title"}
+        if set(mapping) - allowed_fields:
+            raise ValueError("MQTT field mapping contains an unsupported metadata field.")
+        if not isinstance(mapping.get("title"), str) or not mapping["title"].strip():
+            raise ValueError("MQTT field mapping must include a non-empty title path.")
+        if any(not isinstance(path, str) or not path.strip() for path in mapping.values()):
+            raise ValueError("MQTT field paths must be non-empty strings.")
+        def lookup(path: str) -> Any:
+            value: Any = data
+            for part in path.split("."):
+                if not isinstance(value, dict) or part not in value:
+                    return None
+                value = value[part]
+            return value
+        values = {field: lookup(path) for field, path in mapping.items()}
+        title = str(values.get("title") or "").strip()
+        if not title:
+            raise ValueError("Configured MQTT JSON title field is missing or blank.")
+        station_id = str(source.get("station_id") or source["id"])
+        received_at = datetime.now(timezone.utc).isoformat()
+        metadata = {
+            "id": source["id"], "name": source["name"], "shortcode": station_id,
+            "station_id": station_id, "input_type": "breakawaycd", "online": True,
+            "artist": str(values.get("artist") or "").strip(),
+            "title": title, "album": str(values.get("album") or "").strip(),
+            "art": str(values.get("art") or "").strip(),
+            "duration": _playoutone_duration(values.get("duration")),
+            "asset_type": str(values.get("asset_type") or "Music").strip(),
+            "dj": str(values.get("dj") or "").strip() or None,
+            "next_title": str(values.get("next_title") or "").strip(),
+            "received_at": received_at,
+        }
+        metadata["metadata_changed"] = record_now_playing(metadata, received_at)
+        latest_stations[:] = [item for item in latest_stations if item.get("id") != source["id"]]
+        latest_stations.append(metadata)
+        if metadata["metadata_changed"]:
+            await dispatch_metadata(metadata)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError) as exc:
+        logger.warning("BreakawayCD MQTT input %s rejected a message: %s", source.get("id"), exc)
+
+
+def _configured_breakawaycd_inputs() -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Validate each BreakawayCD MQTT source independently before connecting."""
+    configured: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for item in list_inputs():
+        if item.get("input_type") != "breakawaycd" or not item.get("enabled"):
+            continue
+        input_id = item.get("id", "unknown")
+        try:
+            config = json.loads(item.get("input_config") or "{}")
+            if not isinstance(config, dict):
+                raise ValueError("configuration must be a JSON object")
+            host = str(config.get("mqtt_host") or "").strip()
+            topic = str(config.get("mqtt_topic") or "").strip()
+            if not host or not topic:
+                raise ValueError("mqtt_host and mqtt_topic are required")
+            port = int(config.get("mqtt_port") or 1883)
+            if not 1 <= port <= 65535:
+                raise ValueError("mqtt_port must be between 1 and 65535")
+            qos = int(config.get("mqtt_qos") or 0)
+            if qos not in {0, 1, 2}:
+                raise ValueError("mqtt_qos must be 0, 1, or 2")
+            configured.append((item, config))
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            logger.warning("BreakawayCD input %s has invalid MQTT configuration and was skipped: %s", input_id, exc)
+    return configured
+
+
+async def breakawaycd_mqtt_manager() -> None:
+    """Maintain MQTT subscriptions for configured BreakawayCD inputs."""
+    try:
+        import paho.mqtt.client as mqtt
+    except ImportError:
+        logger.error("BreakawayCD MQTT inputs require paho-mqtt; install application requirements.")
+        while True:
+            await asyncio.sleep(30)
+    clients: dict[str, tuple[Any, str]] = {}
+    while True:
+        try:
+            configured = [
+                ({**item, **(get_input(item["id"]) or {})}, config)
+                for item, config in _configured_breakawaycd_inputs()
+            ]
+            desired = {str(item["id"]): (item, config) for item, config in configured}
+            for input_id, (client, signature) in list(clients.items()):
+                entry = desired.get(input_id)
+                source = entry[0] if entry else None
+                current = str(source.get("input_config") or "") if source else ""
+                if not source or current != signature:
+                    client.disconnect()
+                    client.loop_stop()
+                    clients.pop(input_id, None)
+            for input_id, (source, config) in desired.items():
+                if input_id in clients:
+                    continue
+                host = str(config.get("mqtt_host") or "").strip()
+                port = int(config.get("mqtt_port") or 1883)
+                topic = str(config.get("mqtt_topic") or "").strip()
+                loop = asyncio.get_running_loop()
+                client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"radio-metadata-{input_id}"[:64])
+                username = str(config.get("mqtt_username") or "")
+                if username:
+                    client.username_pw_set(username, str(config.get("mqtt_password") or ""))
+                if config.get("mqtt_tls"):
+                    client.tls_set()
+                def on_connect(client_obj, userdata, flags, reason_code, properties, current_topic=topic, qos=int(config.get("mqtt_qos") or 0), current_id=input_id):
+                    if int(reason_code) == 0:
+                        client_obj.subscribe(current_topic, qos=qos)
+                        logger.info("BreakawayCD MQTT input %s subscribed to %s.", current_id, current_topic)
+                    else:
+                        logger.error("BreakawayCD MQTT input %s connection failed: %s", current_id, reason_code)
+                def on_message(client_obj, userdata, message, current_source=source):
+                    loop.call_soon_threadsafe(lambda: asyncio.create_task(_process_breakawaycd_message(current_source, bytes(message.payload))))
+                client.on_connect = on_connect
+                client.on_message = on_message
+                try:
+                    client.connect_async(host, port, keepalive=60)
+                    client.loop_start()
+                    clients[input_id] = (client, str(source.get("input_config") or ""))
+                    logger.info("BreakawayCD MQTT input %s connecting to %s:%s.", input_id, host, port)
+                except Exception as exc:
+                    logger.error("BreakawayCD MQTT input %s could not connect: %s", input_id, exc)
+        except asyncio.CancelledError:
+            for client, _ in clients.values():
+                client.disconnect()
+                client.loop_stop()
+            raise
+        except Exception:
+            logger.exception("BreakawayCD MQTT manager failed")
+        await asyncio.sleep(5)
+
+
+async def skylla_listener_loop() -> None:
+    """Keep one TCP listener active for each enabled Skylla input."""
+    while True:
+        try:
+            configured = _configured_tcp_listener_inputs("skylla", "skylla_port", 3605)
+            desired = {str(item["id"]): item for item in configured}
+            for input_id, server in list(skylla_servers.items()):
+                source = desired.get(input_id)
+                config = json.loads(source.get("input_config") or "{}") if source else {}
+                port = int(config.get("skylla_port") or 3605) if source else None
+                signature = json.dumps(source.get("input_config") or "{}", sort_keys=True) if source else ""
+                if not source or skylla_server_configs.get(input_id) != signature or (server.sockets and server.sockets[0].getsockname()[1] != port):
+                    server.close()
+                    await server.wait_closed()
+                    skylla_servers.pop(input_id, None)
+                    skylla_server_configs.pop(input_id, None)
+            occupied = _occupied_tcp_listener_ports()
+            for input_id, source in desired.items():
                 if input_id in skylla_servers:
                     continue
                 config = json.loads(source.get("input_config") or "{}")
@@ -5136,6 +5379,1210 @@ async def westwoodone_listener_loop() -> None:
                     transport.close()
                     westwoodone_transports.pop(input_id, None)
                     westwoodone_transport_configs.pop(input_id, None)
+            occupied = {sock[1] for transport in westwoodone_transports.values()
+                        if (sock := transport.get_extra_info("sockname"))}
+            for input_id, (source, port) in desired.items():
+                if input_id in westwoodone_transports:
+                    continue
+                if port in occupied:
+                    logger.error("WestwoodOne input %s cannot bind UDP port %s because it is already in use.", input_id, port)
+                    continue
+                try:
+                    transport, _ = await loop.create_datagram_endpoint(
+                        lambda current=source: Receiver(current),
+                        local_addr=(os.getenv("RADIO_METADATA_BIND_HOST", "0.0.0.0"), port))
+                    westwoodone_transports[input_id] = transport
+                    westwoodone_transport_configs[input_id] = json.dumps({
+                        "input_config": source.get("input_config"), "station_id": source.get("station_id"), "port": port,
+                    }, sort_keys=True)
+                    occupied.add(port)
+                    logger.info("WestwoodOne Satellite input %s listening on UDP port %s.", input_id, port)
+                except OSError as exc:
+                    logger.error("Unable to bind WestwoodOne input %s to UDP port %s: %s", input_id, port, exc)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("WestwoodOne UDP listener manager failed")
+        await asyncio.sleep(5)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    global poll_task
+    initialize_database()
+    poll_task = asyncio.create_task(polling_loop(), name="radio-metadata-poller")
+    schedule_task = asyncio.create_task(scheduled_message_loop(), name="radio-metadata-scheduler")
+    input_schedule_task = asyncio.create_task(input_schedule_loop(), name="radio-metadata-input-scheduler")
+    playoutone_task = asyncio.create_task(playoutone_listener_loop(), name="radio-metadata-playoutone-listeners")
+    skylla_task = asyncio.create_task(skylla_listener_loop(), name="radio-metadata-skylla-listeners")
+    breakawaycd_task = asyncio.create_task(breakawaycd_mqtt_manager(), name="radio-metadata-breakawaycd-mqtt")
+    rcszetta_task = asyncio.create_task(rcszetta_listener_loop(), name="radio-metadata-rcszetta-listeners")
+    rcsnexgen_task = asyncio.create_task(rcsnexgen_listener_loop(), name="radio-metadata-rcsnexgen-listeners")
+    rivendell_task = asyncio.create_task(rivendell_connection_manager(), name="radio-metadata-rivendell-pad")
+    scottstudio_task = asyncio.create_task(scottstudio_listener_loop(), name="radio-metadata-scottstudio-listeners")
+    wideorbit_task = asyncio.create_task(wideorbit_listener_loop(), name="radio-metadata-wideorbit-listeners")
+    xdevel_task = asyncio.create_task(xdevel_listener_loop(), name="radio-metadata-xdevel-tcp-listeners")
+    xdevel_udp_task = asyncio.create_task(xdevel_udp_listener_loop(), name="radio-metadata-xdevel-udp-listeners")
+    zenofm_task = asyncio.create_task(zenofm_connection_manager(), name="radio-metadata-zenofm-sse")
+    audiovault_task = asyncio.create_task(audiovault_connection_manager(), name="radio-metadata-audiovault-tcp")
+    megaseg_task = asyncio.create_task(megaseg_listener_loop(), name="radio-metadata-megaseg-tcp-json")
+    myriadocp_tcp_task = asyncio.create_task(myriadocp_tcp_listener_loop(), name="radio-metadata-myriadocp-tcp-xml")
+    westwoodone_task = asyncio.create_task(westwoodone_listener_loop(), name="radio-metadata-westwoodone-udp")
+    yield
+    westwoodone_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await westwoodone_task
+    for transport in list(westwoodone_transports.values()):
+        transport.close()
+    westwoodone_transports.clear()
+    westwoodone_transport_configs.clear()
+    schedule_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await schedule_task
+    input_schedule_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await input_schedule_task
+    playoutone_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await playoutone_task
+    breakawaycd_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await breakawaycd_task
+    skylla_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await skylla_task
+    rcszetta_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await rcszetta_task
+    rcsnexgen_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await rcsnexgen_task
+    for server in list(rcsnexgen_servers.values()):
+        server.close()
+        await server.wait_closed()
+    rcsnexgen_servers.clear()
+    rcsnexgen_server_configs.clear()
+    myriadocp_tcp_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await myriadocp_tcp_task
+    for server in list(myriadocp_tcp_servers.values()):
+        server.close()
+        await server.wait_closed()
+    myriadocp_tcp_servers.clear()
+    myriadocp_tcp_server_configs.clear()
+    megaseg_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await megaseg_task
+    for server in list(megaseg_servers.values()):
+        server.close()
+        await server.wait_closed()
+    megaseg_servers.clear()
+    megaseg_server_configs.clear()
+    audiovault_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await audiovault_task
+    for task in list(audiovault_tasks.values()):
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+    audiovault_tasks.clear()
+    audiovault_task_configs.clear()
+    zenofm_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await zenofm_task
+    for task in list(zenofm_tasks.values()):
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+    zenofm_tasks.clear()
+    zenofm_task_configs.clear()
+    xdevel_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await xdevel_task
+    xdevel_udp_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await xdevel_udp_task
+    for transport in list(xdevel_udp_transports.values()):
+        transport.close()
+    xdevel_udp_transports.clear()
+    xdevel_udp_configs.clear()
+    for server in list(xdevel_servers.values()):
+        server.close()
+        await server.wait_closed()
+    xdevel_servers.clear()
+    xdevel_server_configs.clear()
+    wideorbit_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await wideorbit_task
+    for server in list(wideorbit_servers.values()):
+        server.close()
+        await server.wait_closed()
+    wideorbit_servers.clear()
+    wideorbit_server_configs.clear()
+    scottstudio_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await scottstudio_task
+    for server in list(scottstudio_servers.values()):
+        server.close()
+        await server.wait_closed()
+    scottstudio_servers.clear()
+    scottstudio_server_configs.clear()
+    rivendell_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await rivendell_task
+    for task in list(rivendell_tasks.values()):
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+    rivendell_tasks.clear()
+    rivendell_task_configs.clear()
+    for server in list(playoutone_servers.values()):
+        server.close()
+        await server.wait_closed()
+    playoutone_servers.clear()
+    playoutone_server_configs.clear()
+    for server in list(skylla_servers.values()):
+        server.close()
+        await server.wait_closed()
+    skylla_servers.clear()
+    skylla_server_configs.clear()
+    for server in list(rcszetta_servers.values()):
+        server.close()
+        await server.wait_closed()
+    rcszetta_servers.clear()
+    rcszetta_server_configs.clear()
+    if poll_task:
+        poll_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await poll_task
+
+
+app = FastAPI(
+    title="Radio Metadata",
+    description="Radio metadata management and integration API.",
+    version=__version__,
+    lifespan=lifespan,
+)
+
+_auth_attempts: dict[str, list[float]] = {}
+
+@app.middleware('http')
+async def require_dashboard_login(request: Request, call_next):
+    path = request.url.path
+    public = path == '/login' or path in {'/api/auth/status', '/api/auth/setup', '/api/auth/login'} or path.startswith('/static/') or path.startswith('/api/webhooks/') or path.startswith('/artwork/')
+    if os.getenv('RADIO_METADATA_TESTING') == '1' or public:
+        return await call_next(request)
+    username = session_username(request.cookies.get('radio_metadata_session'))
+    if username:
+        request.state.auth_username = username
+        return await call_next(request)
+    if path == '/' or not path.startswith('/api/'):
+        return RedirectResponse('/login', status_code=303)
+    return Response(json.dumps({'detail': 'Sign in to continue.'}), status_code=401, media_type='application/json')
+
+@app.get('/login')
+async def login_page() -> FileResponse:
+    return FileResponse(ROOT / 'static' / 'login.html')
+
+@app.get('/api/auth/status')
+async def auth_status(request: Request) -> dict[str, Any]:
+    username = session_username(request.cookies.get('radio_metadata_session'))
+    return {'setup_required': not admin_exists(), 'authenticated': bool(username), 'username': username}
+
+def set_auth_cookie(response: Response, request: Request, token: str) -> None:
+    secure = request.url.scheme == 'https' or request.headers.get('x-forwarded-proto', '').lower() == 'https'
+    response.set_cookie('radio_metadata_session', token, max_age=43200, httponly=True, secure=secure, samesite='strict', path='/')
+
+@app.post('/api/auth/setup')
+async def setup_admin(item: AuthCredentials, request: Request) -> Response:
+    if admin_exists():
+        raise HTTPException(status_code=409, detail='Administrator setup has already been completed.')
+    if not create_admin(item.username, item.password):
+        raise HTTPException(status_code=409, detail='Administrator setup has already been completed.')
+    token = create_session(item.username)
+    response = Response(json.dumps({'authenticated': True, 'username': item.username.lower()}), media_type='application/json')
+    set_auth_cookie(response, request, token)
+    return response
+
+@app.post('/api/auth/login')
+async def login(item: AuthCredentials, request: Request) -> Response:
+    ip = request.client.host if request.client else 'unknown'
+    now = asyncio.get_running_loop().time()
+    recent = [stamp for stamp in _auth_attempts.get(ip, []) if now - stamp < 600]
+    if len(recent) >= 10:
+        raise HTTPException(status_code=429, detail='Too many sign-in attempts. Wait ten minutes and try again.')
+    if not verify_admin(item.username, item.password):
+        recent.append(now)
+        _auth_attempts[ip] = recent
+        raise HTTPException(status_code=401, detail='Incorrect username or password.')
+    _auth_attempts.pop(ip, None)
+    token = create_session(item.username)
+    response = Response(json.dumps({'authenticated': True, 'username': item.username.lower()}), media_type='application/json')
+    set_auth_cookie(response, request, token)
+    return response
+
+@app.post('/api/auth/logout')
+async def logout(request: Request) -> Response:
+    delete_session(request.cookies.get('radio_metadata_session'))
+    response = Response(json.dumps({'logged_out': True}), media_type='application/json')
+    response.delete_cookie('radio_metadata_session', path='/', httponly=True, samesite='strict')
+    return response
+
+
+
+@app.get("/api/settings")
+async def application_settings() -> dict[str, Any]:
+    return {"settings": get_application_settings()}
+
+
+@app.put("/api/settings")
+async def update_application_settings(item: ApplicationSettingsUpdate) -> dict[str, Any]:
+    payload = item.model_dump(exclude_unset=True, exclude_none=True)
+    if not payload:
+        raise HTTPException(status_code=400, detail="No settings were provided.")
+    settings = save_application_settings(payload)
+    return {"settings": settings, "message": "Application settings saved."}
+
+
+@app.get("/api/artwork/settings/{station_id}")
+async def get_station_artwork_configuration(station_id: str) -> dict[str, Any]:
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", station_id):
+        raise HTTPException(status_code=400, detail="Invalid station ID.")
+    settings = get_station_artwork_settings(station_id)
+    return {"settings": settings, "defaults": get_application_settings()}
+
+
+@app.put("/api/artwork/settings/{station_id}")
+async def update_station_artwork_configuration(station_id: str, item: StationArtworkSettingsUpdate) -> dict[str, Any]:
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", station_id):
+        raise HTTPException(status_code=400, detail="Invalid station ID.")
+    payload = item.model_dump(exclude_unset=True)
+    if not payload:
+        raise HTTPException(status_code=400, detail="No station artwork settings were provided.")
+    if "fallback_url" in payload:
+        value = str(payload["fallback_url"] or "").strip()
+        if value:
+            parsed = urlsplit(value)
+            if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+                raise HTTPException(status_code=422, detail="Station fallback artwork URL must be a valid HTTPS URL without embedded credentials.")
+        payload["fallback_url"] = value
+    settings = save_station_artwork_settings(station_id, payload)
+    return {"settings": settings, "message": "Station artwork settings saved."}
+
+
+HTTPS_HELPER = Path(os.getenv("RADIO_METADATA_HTTPS_HELPER", "/usr/local/sbin/radio-metadata-https"))
+
+
+@app.get("/api/settings/https/status")
+async def https_status(domain: str = Query(min_length=4, max_length=253)) -> dict[str, Any]:
+    normalized = LetsEncryptRequest(domain=domain, email="admin@example.com").domain
+    if not HTTPS_HELPER.is_file():
+        return {"available": False, "configured": False, "message": "HTTPS management helper is not installed. Run the latest installer to enable this feature."}
+    try:
+        result = subprocess.run(
+            ["sudo", "-n", str(HTTPS_HELPER), "status", normalized],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=45, check=False,
+        )
+        if result.returncode != 0:
+            return {"available": True, "configured": False, "message": (result.stderr or result.stdout or "Unable to read certificate status.").strip()[-500:]}
+        data = json.loads(result.stdout)
+        return {"available": True, **data}
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return {"available": True, "configured": False, "message": f"Unable to read HTTPS status: {exc}"}
+
+
+@app.post("/api/settings/https/enable")
+async def enable_https(item: LetsEncryptRequest) -> dict[str, Any]:
+    if not HTTPS_HELPER.is_file():
+        raise HTTPException(status_code=503, detail="HTTPS management helper is not installed. Run the latest installer to enable this feature.")
+    try:
+        result = subprocess.run(
+            ["sudo", "-n", str(HTTPS_HELPER), "enable", item.domain, item.email],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=720, check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(status_code=504, detail="Let's Encrypt setup timed out. Check the server logs and certificate status before retrying.") from exc
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail=f"Unable to start HTTPS setup: {exc}") from exc
+    try:
+        data = json.loads(result.stdout or "{}")
+    except ValueError:
+        data = {"message": (result.stderr or result.stdout or "HTTPS setup failed.").strip()[-1000:]}
+    if result.returncode != 0 or not data.get("success"):
+        raise HTTPException(status_code=400, detail=data.get("message", "Let's Encrypt could not issue the certificate."))
+    return data
+
+
+@app.get("/api/update")
+async def check_update() -> dict[str, Any]:
+    last_error: Exception | None = None
+    for attempt in range(3):
+        try:
+            async with httpx.AsyncClient(timeout=15.0, headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}) as client:
+                response = await client.get(f"https://api.github.com/repos/{GITHUB_REPO}/commits/main")
+                response.raise_for_status()
+                latest = response.json()
+            local = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5, check=True).stdout.strip()
+            latest_sha = latest["sha"]
+            return {"current_version": app.version, "current_commit": local[:7], "latest_commit": latest_sha[:7], "update_available": local != latest_sha, "checked_at": datetime.now(timezone.utc).isoformat()}
+        except (httpx.HTTPError, KeyError, OSError, subprocess.SubprocessError) as exc:
+            last_error = exc
+            if attempt < 2:
+                await asyncio.sleep(1.5 * (attempt + 1))
+    raise HTTPException(status_code=503, detail=f"Unable to check GitHub after 3 attempts: {last_error}") from last_error
+
+
+def write_update_status(state: str, message: str) -> None:
+    UPDATE_STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"state": state, "message": message, "updated_at": datetime.now(timezone.utc).isoformat()}
+    temporary = UPDATE_STATUS_FILE.with_name(UPDATE_STATUS_FILE.name + ".tmp")
+    temporary.write_text(json.dumps(payload), encoding="utf-8")
+    os.replace(temporary, UPDATE_STATUS_FILE)
+
+
+@app.get("/api/update/status")
+async def update_status() -> dict[str, Any]:
+    if not UPDATE_STATUS_FILE.exists():
+        return {"state": "idle", "message": "No update has been run yet."}
+    try:
+        result = json.loads(UPDATE_STATUS_FILE.read_text(encoding="utf-8"))
+        if result.get("state") not in {"idle", "starting", "running", "success", "failed"}:
+            return {"state": "unknown", "message": "The updater returned an unrecognized status."}
+
+        # A crashed or never-started transient systemd job must not leave the
+        # dashboard's Update button disabled forever. Give systemd a short
+        # launch window, then reconcile a busy status against the real unit.
+        if result.get("state") in {"starting", "running"}:
+            updated_at = result.get("updated_at")
+            stale = True
+            if isinstance(updated_at, str):
+                try:
+                    stamp = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+                    if stamp.tzinfo is None:
+                        stamp = stamp.replace(tzinfo=timezone.utc)
+                    stale = (datetime.now(timezone.utc) - stamp).total_seconds() > 20
+                except ValueError:
+                    stale = True
+            if stale:
+                try:
+                    worker = subprocess.run(
+                        ["systemctl", "is-active", "radio-metadata-update.service"],
+                        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                        timeout=3, check=False,
+                    )
+                except (OSError, subprocess.SubprocessError):
+                    worker = None
+                if worker is not None and worker.stdout.strip() not in {"active", "activating", "reloading"}:
+                    result = {
+                        "state": "failed",
+                        "message": "The updater is no longer running and did not report completion. Check the updater log before trying again.",
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    write_update_status(result["state"], result["message"])
+                    result = json.loads(UPDATE_STATUS_FILE.read_text(encoding="utf-8"))
+        return result
+    except (OSError, ValueError):
+        return {"state": "unknown", "message": "Update status is temporarily unavailable."}
+
+
+@app.post("/api/update")
+async def start_update() -> dict[str, str]:
+    async with update_lock:
+        status = await update_status()
+        if status.get("state") in {"starting", "running"}:
+            raise HTTPException(status_code=409, detail="An update is already running.")
+        helper = "/usr/local/sbin/radio-metadata-update"
+        if not Path(helper).is_file():
+            raise HTTPException(status_code=503, detail="Updater is not installed. Re-run the latest installer first.")
+        write_update_status("starting", "Preparing the update service.")
+        try:
+            result = subprocess.run(
+                ["sudo", "-n", helper],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                timeout=12, check=False,
+            )
+            if result.returncode != 0:
+                detail = (result.stderr or result.stdout or "The updater could not be launched.").strip()[-1000:]
+                write_update_status("failed", f"Unable to launch updater: {detail}")
+                raise HTTPException(status_code=503, detail=f"Unable to launch updater: {detail}")
+        except subprocess.TimeoutExpired as exc:
+            write_update_status("failed", "The updater launch command timed out. No update was confirmed.")
+            raise HTTPException(status_code=503, detail="The updater launch command timed out.") from exc
+        except OSError as exc:
+            write_update_status("failed", f"Unable to launch updater: {exc}")
+            raise HTTPException(status_code=503, detail=f"Unable to launch updater: {exc}") from exc
+        return {"status": "started", "message": "Update service accepted the job. Monitoring will continue through the restart."}
+
+
+@app.get("/api/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok", "application": "radio-metadata", "version": app.version}
+
+
+@app.get("/api/inputs")
+async def inputs() -> dict[str, Any]:
+    items = list_inputs()
+    for item in items:
+        config = json.loads(item.get("input_config") or "{}")
+        if item.get("input_type") == "megaseg":
+            item["megaseg_tcp_port"] = int(config.get("megaseg_tcp_port") or 9001)
+        elif item.get("input_type") == "bsiopx":
+            item.update({key: config.get(key) for key in ("bsiopx_path", "bsiopx_mapping")})
+        elif item.get("input_type") == "skylla":
+            item.update({"skylla_port": int(config.get("skylla_port") or 3605), "skylla_mapping": config.get("skylla_mapping") or {}})
+        elif item.get("input_type") == "rcsnexgen":
+            item.update({"rcsnexgen_port": int(config.get("rcsnexgen_port") or 3606), "rcsnexgen_mapping": config.get("rcsnexgen_mapping") or {}})
+        elif item.get("input_type") in {"vendor_profile", "arrakis_apex", "dalet_galaxy", "genesys", "iautomate_radio", "live365", "radio_cloud"}:
+            item.update({key: config.get(key) for key in ("vendor_profile", "vendor_transport", "file_path", "file_format", "field_mapping", "response_format", "auth_type", "tcp_host", "tcp_port")})
+            item["vendor_profile"] = item.get("vendor_profile") or item.get("input_type")
+
+    return {"count": len(items), "inputs": items}
+
+
+async def run_input_connection_test(source: dict[str, Any]) -> dict[str, Any]:
+    """Test an input without saving it or adding a song-history entry."""
+    timeout = httpx.Timeout(25.0, connect=8.0) if source["input_type"] == "acrcloud" else httpx.Timeout(8.0, connect=4.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+        result = await read_station(client, source, record_history=False)
+    summary = {"name": source["name"], "base_url": source["base_url"], "station_shortcode": source["station_shortcode"], "input_type": source["input_type"]}
+    if result.get("error"):
+        return {"success": False, "online": False, "input": summary, "error": result["error"]}
+    return {
+        "success": bool(result.get("online")),
+        "online": bool(result.get("online")),
+        "input": summary,
+        "metadata": {key: result.get(key) for key in ("artist", "title", "album", "art", "is_live", "dj", "listeners", "next_title", "program_name", "program_format", "program_id", "description", "genre", "asset_type", "duration", "temperature", "weather_condition", "humidity", "wind_speed", "weather_location")},
+        "checked_at": result.get("received_at"),
+        "message": "Connection successful; station metadata was received." if result.get("online") else "The API responded, but the station reports that it is offline.",
+    }
+
+
+@app.post("/api/inputs/test")
+async def test_input_connection(item: InputCreate) -> dict[str, Any]:
+    source = input_payload(item)
+    source["id"] = "connection-test"
+    return await run_input_connection_test(source)
+
+
+@app.post("/api/inputs/{input_id}/test")
+async def test_saved_input_connection(input_id: str) -> dict[str, Any]:
+    from app.database import get_input
+    source = get_input(input_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Input not found")
+    return await run_input_connection_test(source)
+
+
+@app.post("/api/inputs", status_code=201)
+async def create_input(item: InputCreate) -> dict[str, Any]:
+    if item.input_type == "breakawaycd" and bool(item.mqtt_username.strip()) != bool(item.mqtt_password):
+        raise HTTPException(status_code=422, detail="Enter both MQTT username and password, or leave both blank.")
+    if item.input_type == "acrcloud" and (not item.acrcloud_access_key.strip() or not item.acrcloud_access_secret.strip()):
+        raise HTTPException(status_code=422, detail="ACRCloud access key and access secret are required.")
+    if item.input_type == "spinitron" and not item.spinitron_api_key.strip():
+        raise HTTPException(status_code=422, detail="Spinitron station API key is required.")
+    if item.input_type == "nprmetapub" and not item.metapub_api_key.strip():
+        raise HTTPException(status_code=422, detail="NPR PRSS MetaPub National PI requires the API client ID supplied by NPR Distribution.")
+    if item.input_type == "openweather" and not item.weather_api_key.strip():
+        raise HTTPException(status_code=422, detail="OpenWeather requires an API key from your OpenWeather account.")
+    payload = input_payload(item)
+    if any(existing["id"] == payload["id"] for existing in list_inputs()):
+        payload["id"] = f"{payload['id']}-{uuid4().hex[:6]}"
+    response: dict[str, Any] = {"input": None}
+    if item.input_type in {"webhook", "radioboss", "mairlist", "megaseg", "nextkast", "zenon"}:
+        token = secrets.token_urlsafe(32)
+        payload["webhook_secret_hash"] = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        if item.input_type == "webhook":
+            response["webhook_token"] = token
+            response["webhook_url"] = f"/api/webhooks/{payload['id']}"
+        elif item.input_type == "radioboss":
+            response["radioboss_token"] = token
+            response["radioboss_url"] = f"/api/radioboss/{payload['id']}"
+        elif item.input_type == "mairlist":
+            response["mairlist_token"] = token
+            response["mairlist_url"] = f"/api/mairlist/{payload['id']}"
+        elif item.input_type == "megaseg":
+            response["megaseg_token"] = token
+            response["megaseg_url"] = f"/api/megaseg/{payload['id']}"
+        elif item.input_type == "nextkast":
+            response["nextkast_token"] = token
+            response["nextkast_url"] = f"/api/nextkast/{payload['id']}"
+        else:
+            response["zenon_token"] = token
+            response["zenon_url"] = f"/api/zenon/{payload['id']}"
+    response["input"] = save_input(payload)
+    return response
+
+
+@app.put("/api/inputs/{input_id}")
+async def update_input(input_id: str, item: InputUpdate) -> dict[str, Any]:
+    from app.database import get_input
+    existing = get_input(input_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Input not found")
+    payload = input_payload(item, input_id)
+    token_input_types = {"webhook", "radioboss", "mairlist", "megaseg", "nextkast", "zenon"}
+    if item.input_type in token_input_types and existing.get("input_type") == item.input_type:
+        # Keep the existing token hash when editing connector settings.
+        # The raw token is intentionally not stored or returned here.
+        payload["webhook_secret_hash"] = existing.get("webhook_secret_hash")
+    elif existing.get("input_type") != item.input_type:
+        # Revoke credentials tied to the previous connector type. An empty
+        # string intentionally clears the database's COALESCE-preserved hash.
+        payload["webhook_secret_hash"] = ""
+    if item.input_type in {"http", "acrcloud", "nprmetapub", "spinitron", "openweather", "breakawaycd"} and existing.get("input_config"):
+        previous_config = json.loads(existing["input_config"] or "{}")
+        next_config = json.loads(payload["input_config"])
+        if item.input_type == "http" and item.auth_type == previous_config.get("auth_type"):
+            secrets_to_keep = ("auth_token", "auth_username", "auth_password")
+        elif item.input_type == "acrcloud":
+            secrets_to_keep = ("acrcloud_access_key", "acrcloud_access_secret")
+        elif item.input_type == "nprmetapub":
+            secrets_to_keep = ("metapub_api_key",)
+        elif item.input_type == "spinitron":
+            secrets_to_keep = ("spinitron_api_key",)
+        elif item.input_type == "openweather":
+            secrets_to_keep = ("weather_api_key",)
+        elif item.input_type == "breakawaycd":
+            secrets_to_keep = ("mqtt_username", "mqtt_password")
+        else:
+            secrets_to_keep = ()
+        for secret in secrets_to_keep:
+            if not next_config.get(secret) and previous_config.get(secret):
+                next_config[secret] = previous_config[secret]
+        payload["input_config"] = json.dumps(next_config)
+        if item.input_type == "acrcloud" and (not next_config.get("acrcloud_access_key") or not next_config.get("acrcloud_access_secret")):
+            raise HTTPException(status_code=422, detail="ACRCloud access key and access secret are required.")
+    if item.input_type == "spinitron":
+        saved_config = json.loads(payload.get("input_config") or "{}")
+        if not saved_config.get("spinitron_api_key"):
+            raise HTTPException(status_code=422, detail="Spinitron station API key is required.")
+    if item.input_type == "nprmetapub":
+        saved_config = json.loads(payload.get("input_config") or "{}")
+        if not saved_config.get("metapub_api_key"):
+            raise HTTPException(status_code=422, detail="NPR PRSS MetaPub API client ID is required.")
+    if item.input_type == "openweather":
+        saved_config = json.loads(payload.get("input_config") or "{}")
+        if not saved_config.get("weather_api_key"):
+            raise HTTPException(status_code=422, detail="OpenWeather API key is required.")
+    return {"input": save_input(payload)}
+
+
+@app.post("/api/inputs/{input_id}/rotate-secret")
+async def rotate_webhook_secret(input_id: str) -> dict[str, Any]:
+    source = get_webhook_input(input_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Webhook input not found")
+    token = secrets.token_urlsafe(32)
+    from app.database import save_input as persist_input
+    existing = next((item for item in list_inputs() if item["id"] == input_id), None)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Input not found")
+    payload = {**existing, "webhook_secret_hash": hashlib.sha256(token.encode("utf-8")).hexdigest()}
+    saved = persist_input(payload)
+    return {"input": saved, "webhook_token": token, "webhook_url": f"/api/webhooks/{input_id}"}
+
+
+async def _read_limited_request_body(request: Request, max_bytes: int, description: str) -> bytes:
+    """Read a request body incrementally and stop as soon as its size limit is exceeded."""
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            declared_length = int(content_length)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length header") from exc
+        if declared_length < 0:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length header")
+        if declared_length > max_bytes:
+            raise HTTPException(status_code=413, detail=f"{description} exceeds {max_bytes // 1024} KiB")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > max_bytes:
+            raise HTTPException(status_code=413, detail=f"{description} exceeds {max_bytes // 1024} KiB")
+        body.extend(chunk)
+    raw = bytes(body)
+    # Preserve the bounded bytes for Starlette's multipart/form parser and later body reads.
+    request._body = raw
+    return raw
+
+
+@app.post("/api/webhooks/{input_id}")
+async def receive_webhook(input_id: str, request: Request) -> dict[str, Any]:
+    source = get_webhook_input(input_id)
+    if not source or not source["enabled"]:
+        raise HTTPException(status_code=404, detail="Webhook input not found or disabled")
+    supplied = request.headers.get("x-radio-metadata-token", "")
+    authorization = request.headers.get("authorization", "")
+    if authorization.lower().startswith("bearer "):
+        supplied = authorization[7:].strip()
+    expected = source.get("webhook_secret_hash") or ""
+    actual = hashlib.sha256(supplied.encode("utf-8")).hexdigest() if supplied else ""
+    if not supplied or not hmac.compare_digest(actual, expected):
+        raise HTTPException(status_code=401, detail="Invalid webhook token")
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=415, detail="Content-Type must be application/json")
+    raw = await _read_limited_request_body(request, 65536, "Webhook payload")
+    try:
+        item = WebhookMetadata.model_validate_json(raw)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="Invalid metadata payload") from exc
+    received_at = datetime.now(timezone.utc)
+    played_at = item.played_at or received_at
+    metadata = {
+        "id": source["id"], "station_id": source.get("station_id") or source["id"], "name": source["name"],
+        "shortcode": source.get("station_id") or source["id"],
+        "input_type": "webhook", "online": True,
+        "artist": item.artist.strip(), "title": item.title.strip(),
+        "album": item.album.strip(), "art": item.artwork_url.strip(),
+        "duration": item.duration, "asset_type": item.asset_type.strip(), "is_live": item.is_live,
+        "dj": item.dj, "listeners": item.listeners,
+        "next_title": item.next_title.strip(),
+        "received_at": received_at.isoformat(),
+        "played_at": played_at.astimezone(timezone.utc).isoformat(),
+    }
+    changed = record_now_playing(metadata, metadata["received_at"])
+    metadata["metadata_changed"] = changed
+    latest_stations[:] = [value for value in latest_stations if value.get("id") != source["id"]]
+    latest_stations.append(metadata)
+    if changed:
+        await dispatch_metadata(metadata)
+    return {"accepted": True, "metadata_changed": changed, "station_id": metadata["shortcode"]}
+
+
+@app.post("/api/inputs/{input_id}/rotate-zenon-token")
+async def rotate_zenon_token(input_id: str) -> dict[str, Any]:
+    source = get_zenon_input(input_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Zenon Media input not found")
+    existing = get_input(input_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Input not found")
+    token = secrets.token_urlsafe(32)
+    from app.database import save_input as persist_input
+    payload = {**existing, "webhook_secret_hash": hashlib.sha256(token.encode("utf-8")).hexdigest()}
+    saved = persist_input(payload)
+    return {"input": saved, "zenon_token": token, "zenon_url": f"/api/zenon/{input_id}"}
+
+
+@app.post("/api/zenon/{input_id}")
+async def receive_zenon_metadata(input_id: str, request: Request) -> dict[str, Any]:
+    source = get_zenon_input(input_id)
+    if not source or not source["enabled"]:
+        raise HTTPException(status_code=404, detail="Zenon Media input not found or disabled")
+    supplied = request.headers.get("x-radio-metadata-token", "")
+    authorization = request.headers.get("authorization", "")
+    if authorization.lower().startswith("bearer "):
+        supplied = authorization[7:].strip()
+    if not supplied:
+        supplied = request.query_params.get("token", "")
+    expected = source.get("webhook_secret_hash") or ""
+    actual = hashlib.sha256(supplied.encode("utf-8")).hexdigest() if supplied else ""
+    if not supplied or not hmac.compare_digest(actual, expected):
+        raise HTTPException(status_code=401, detail="Invalid Zenon Media token")
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > 65536:
+                raise HTTPException(status_code=413, detail="Zenon XML payload exceeds 64 KiB")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length header") from exc
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > 65536:
+            raise HTTPException(status_code=413, detail="Zenon XML payload exceeds 64 KiB")
+    raw = bytes(body)
+    # Starlette's form parser can now consume the already-bounded multipart body.
+    request._body = raw
+    if content_type == "multipart/form-data":
+        try:
+            form = await request.form()
+            candidates = [str(value) for _, value in form.multi_items() if isinstance(value, str)]
+            xml_text = next((value for value in candidates if value.lstrip().startswith("<")), "")
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="Invalid Zenon multipart XML payload") from exc
+        if not xml_text:
+            raise HTTPException(status_code=422, detail="Zenon multipart request did not contain an XML field")
+        raw = xml_text.encode("utf-8")
+    elif content_type not in {"application/xml", "text/xml", ""}:
+        raise HTTPException(status_code=415, detail="Zenon input requires application/xml, text/xml, or multipart/form-data")
+    if re.search(br"<!\s*(?:DOCTYPE|ENTITY)\b", raw, re.IGNORECASE):
+        raise HTTPException(status_code=422, detail="Zenon XML document types and entity declarations are not accepted")
+    try:
+        root = ET.fromstring(raw)
+    except (ET.ParseError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid Zenon XML document") from exc
+    try:
+        config = json.loads(source.get("input_config") or "{}")
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=422, detail="Zenon input configuration is invalid; review the XML item path and field mapping") from exc
+    if not isinstance(config, dict):
+        raise HTTPException(status_code=422, detail="Zenon input configuration must be a JSON object")
+    raw_item_path = config.get("zenon_item_path") or "."
+    if not isinstance(raw_item_path, str) or not raw_item_path.strip():
+        raise HTTPException(status_code=422, detail="Zenon XML item path must be a non-empty string")
+    item_path = raw_item_path.strip()
+    try:
+        item = root if item_path == "." else root.find(item_path)
+    except SyntaxError as exc:
+        raise HTTPException(status_code=422, detail="Invalid Zenon XML item path") from exc
+    if item is None:
+        raise HTTPException(status_code=422, detail="Zenon XML item path did not match an element")
+    mapping = config.get("field_mapping")
+    if mapping is not None and not isinstance(mapping, dict):
+        raise HTTPException(status_code=422, detail="Zenon field mapping must be a JSON object")
+    mapping = mapping or {"artist":"./Artist","title":"./Title"}
+    if not isinstance(mapping.get("title"), str) or not mapping.get("title", "").strip():
+        raise HTTPException(status_code=422, detail="Zenon title mapping must be a non-empty XML element path")
+    if any(not isinstance(path, str) for path in mapping.values()):
+        raise HTTPException(status_code=422, detail="Zenon field mapping paths must be strings")
+    def mapped(field: str) -> str:
+        path = mapping.get(field)
+        if not path:
+            return ""
+        try:
+            node = item.find(path)
+        except SyntaxError:
+            return ""
+        return (node.text or "").strip() if node is not None else ""
+    title = mapped("title")
+    if not title:
+        raise HTTPException(status_code=422, detail="Zenon XML mapping did not produce a title; check the item path and title mapping")
+    duration_raw = mapped("duration")
+    duration = None
+    if duration_raw:
+        try:
+            if ":" in duration_raw:
+                parts = [int(part) for part in duration_raw.split(":")]
+                duration = parts[-1] + parts[-2] * 60 + (parts[-3] * 3600 if len(parts) >= 3 else 0)
+            else:
+                duration = int(float(duration_raw))
+            if duration < 0 or duration > 86400:
+                duration = None
+        except (ValueError, OverflowError):
+            duration = None
+    received_at = datetime.now(timezone.utc)
+    station_id = source.get("station_id") or source["id"]
+    metadata = {
+        "id": source["id"], "station_id": station_id, "name": source["name"],
+        "shortcode": station_id, "input_type": "zenon", "online": True,
+        "artist": mapped("artist")[:300], "title": title[:500],
+        "album": mapped("album")[:300], "art": mapped("art")[:2048],
+        "duration": duration, "asset_type": mapped("asset_type")[:80],
+        "dj": mapped("dj")[:200] or None, "listeners": None,
+        "next_title": mapped("next_title")[:500],
+        "received_at": received_at.isoformat(), "played_at": received_at.isoformat(),
+    }
+    changed = record_now_playing(metadata, metadata["received_at"])
+    metadata["metadata_changed"] = changed
+    latest_stations[:] = [item for item in latest_stations if item.get("id") != source["id"]]
+    latest_stations.append(metadata)
+    if changed:
+        await dispatch_metadata(metadata)
+    return {"accepted": True, "metadata_changed": changed, "station_id": station_id}
+
+
+@app.post("/api/inputs/{input_id}/rotate-nextkast-token")
+async def rotate_nextkast_token(input_id: str) -> dict[str, Any]:
+    source = get_nextkast_input(input_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="NextKast input not found")
+    existing = get_input(input_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Input not found")
+    token = secrets.token_urlsafe(32)
+    from app.database import save_input as persist_input
+    payload = {**existing, "webhook_secret_hash": hashlib.sha256(token.encode("utf-8")).hexdigest()}
+    saved = persist_input(payload)
+    return {"input": saved, "nextkast_token": token, "nextkast_url": f"/api/nextkast/{input_id}"}
+
+
+@app.api_route("/api/nextkast/{input_id}", methods=["GET", "POST"])
+async def receive_nextkast_metadata(input_id: str, request: Request) -> dict[str, Any]:
+    source = get_nextkast_input(input_id)
+    if not source or not source["enabled"]:
+        raise HTTPException(status_code=404, detail="NextKast input not found or disabled")
+    values = {str(key): str(value) for key, value in request.query_params.items()}
+    if request.method == "POST":
+        raw = await _read_limited_request_body(request, 65536, "NextKast notification")
+        content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        try:
+            if content_type == "application/json":
+                body = json.loads(raw.decode("utf-8"))
+                if not isinstance(body, dict):
+                    raise ValueError("JSON body must be an object")
+                values.update({str(key): str(value) for key, value in body.items() if value is not None})
+            elif content_type == "multipart/form-data":
+                form = await request.form()
+                values.update({str(key): str(value) for key, value in form.multi_items() if isinstance(value, str)})
+            elif content_type in {"application/x-www-form-urlencoded", "text/plain", ""}:
+                parsed = parse_qs(raw.decode("utf-8"), keep_blank_values=True)
+                values.update({key: entries[-1] for key, entries in parsed.items() if entries})
+            else:
+                raise HTTPException(status_code=415, detail="Use GET parameters, JSON, or URL-encoded form data")
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="Invalid NextKast notification payload") from exc
+    normalized = {key.strip().lower(): value.strip() for key, value in values.items()}
+    supplied = request.query_params.get("token", "") or normalized.pop("token", "")
+    expected = source.get("webhook_secret_hash") or ""
+    actual = hashlib.sha256(supplied.encode("utf-8")).hexdigest() if supplied else ""
+    if not supplied or not hmac.compare_digest(actual, expected):
+        raise HTTPException(status_code=401, detail="Invalid NextKast token")
+
+    def value(*keys: str) -> str:
+        for key in keys:
+            found = normalized.get(key.lower())
+            if found:
+                return found
+        return ""
+
+    artist = value("artist", "@a")
+    title = value("title", "@t")
+    song = value("song", "nowplaying", "@s")
+    if not title and song:
+        if " - " in song:
+            artist, title = (part.strip() for part in song.split(" - ", 1))
+        else:
+            title = song
+    if not title:
+        raise HTTPException(status_code=422, detail="NextKast notification is missing title. Configure @T or @S.")
+    duration = None
+    duration_raw = value("duration", "length", "@d")
+    if duration_raw:
+        try:
+            if ":" in duration_raw:
+                parts = [int(part) for part in duration_raw.split(":")]
+                duration = parts[-1] + parts[-2] * 60 + (parts[-3] * 3600 if len(parts) >= 3 else 0)
+            else:
+                duration = int(float(duration_raw))
+            if duration < 0 or duration > 86400:
+                duration = None
+        except (TypeError, ValueError, OverflowError):
+            duration = None
+    received_at = datetime.now(timezone.utc)
+    station_id = source.get("station_id") or source["id"]
+    metadata = {
+        "id": source["id"], "station_id": station_id, "name": source["name"],
+        "shortcode": station_id, "input_type": "nextkast", "online": True,
+        "artist": artist[:300], "title": title[:500],
+        "album": value("album", "@l")[:300], "art": value("art", "artwork_url")[:2048],
+        "duration": duration, "asset_type": value("type", "item_type", "@p")[:80],
+        "dj": value("dj", "show", "show_name")[:200] or None,
+        "listeners": None, "next_title": value("next_title", "nexttitle")[:500],
+        "year": value("year", "@y")[:20], "notes": value("comments", "comment", "notes", "@c")[:1000],
+        "record_id": value("cart", "cart_number", "record_id", "@f")[:300],
+        "sequence": value("sequence", "@q")[:100],
+        "received_at": received_at.isoformat(), "played_at": received_at.isoformat(),
+    }
+    changed = record_now_playing(metadata, metadata["received_at"])
+    metadata["metadata_changed"] = changed
+    latest_stations[:] = [item for item in latest_stations if item.get("id") != source["id"]]
+    latest_stations.append(metadata)
+    if changed:
+        await dispatch_metadata(metadata)
+    return {"accepted": True, "metadata_changed": changed, "station_id": station_id}
+
+
+@app.api_route("/api/radioboss/{input_id}", methods=["GET", "POST"])
+async def receive_radioboss_notification(input_id: str, request: Request) -> dict[str, Any]:
+    source = get_radioboss_input(input_id)
+    if not source or not source["enabled"]:
+        raise HTTPException(status_code=404, detail="RadioBOSS input not found or disabled")
+    supplied = request.query_params.get("token", "")
+    expected = source.get("webhook_secret_hash") or ""
+    actual = hashlib.sha256(supplied.encode("utf-8")).hexdigest() if supplied else ""
+    if not supplied or not hmac.compare_digest(actual, expected):
+        raise HTTPException(status_code=401, detail="Invalid RadioBOSS token")
+    values = dict(request.query_params)
+    if request.method == "POST":
+        raw = await _read_limited_request_body(request, 65536, "RadioBOSS notification")
+        content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        try:
+            if content_type == "application/json":
+                body = json.loads(raw.decode("utf-8"))
+                if not isinstance(body, dict):
+                    raise ValueError("JSON body must be an object")
+                values.update({str(key): str(value) for key, value in body.items() if value is not None})
+            elif content_type in {"application/x-www-form-urlencoded", "text/plain", ""}:
+                parsed = parse_qs(raw.decode("utf-8"), keep_blank_values=True)
+                values.update({key: entries[-1] for key, entries in parsed.items() if entries})
+            else:
+                raise HTTPException(status_code=415, detail="Use GET parameters, JSON, or URL-encoded form data")
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="Invalid RadioBOSS notification payload") from exc
+    def value(*keys: str) -> str:
+        for key in keys:
+            found = values.get(key)
+            if found is not None and str(found).strip():
+                return str(found).strip()
+        return ""
+    artist = value("artist", "%artist")
+    title = value("title", "%title", "casttitle", "%casttitle")
+    if not title:
+        raise HTTPException(status_code=422, detail="RadioBOSS notification is missing the track title")
+    duration_raw = value("seconds", "%seconds", "duration", "len", "%len")
+    duration = None
+    if duration_raw:
+        try:
+            if ":" in duration_raw:
+                parts = [int(part) for part in duration_raw.split(":")]
+                duration = parts[-1] + parts[-2] * 60 + (parts[-3] * 3600 if len(parts) >= 3 else 0)
+            else:
+                duration = int(float(duration_raw))
+            if duration < 0 or duration > 86400:
+                duration = None
+        except (TypeError, ValueError, OverflowError):
+            duration = None
+    received_at = datetime.now(timezone.utc)
+    station_id = source.get("station_id") or source["id"]
+    metadata = {
+        "id": source["id"], "station_id": station_id, "name": source["name"],
+        "shortcode": station_id, "input_type": "radioboss", "online": True,
+        "artist": artist[:300], "title": title[:500], "album": value("album", "%album")[:300],
+        "art": value("art", "artwork_url")[:2048], "duration": duration,
+        "asset_type": value("genre", "%genre")[:80], "dj": value("showname", "%showname")[:200] or None,
+        "listeners": None, "next_title": value("nextsong", "%nextsong")[:500],
+        "received_at": received_at.isoformat(), "played_at": received_at.isoformat(),
+    }
+    changed = record_now_playing(metadata, metadata["received_at"])
+    metadata["metadata_changed"] = changed
+    latest_stations[:] = [value for value in latest_stations if value.get("id") != source["id"]]
+    latest_stations.append(metadata)
+    if changed:
+        await dispatch_metadata(metadata)
+    return {"accepted": True, "metadata_changed": changed, "station_id": station_id}
+
+
+@app.post("/api/inputs/{input_id}/rotate-mairlist-token")
+async def rotate_mairlist_token(input_id: str) -> dict[str, Any]:
+    source = get_mairlist_input(input_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="mAirList input not found")
+    existing = get_input(input_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Input not found")
+    token = secrets.token_urlsafe(32)
+    from app.database import save_input as persist_input
+    payload = {**existing, "webhook_secret_hash": hashlib.sha256(token.encode("utf-8")).hexdigest()}
+    saved = persist_input(payload)
+    return {"input": saved, "mairlist_token": token, "mairlist_url": f"/api/mairlist/{input_id}"}
+
+
+@app.api_route("/api/mairlist/{input_id}", methods=["POST"])
+async def receive_mairlist_log(input_id: str, request: Request) -> dict[str, Any]:
+    source = get_mairlist_input(input_id)
+    if not source or not source["enabled"]:
+        raise HTTPException(status_code=404, detail="mAirList input not found or disabled")
+    authorization = request.headers.get("authorization", "")
+    bearer = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
+    raw = await _read_limited_request_body(request, 65536, "mAirList log entry")
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    values: dict[str, str] = {}
+    try:
+        if content_type == "application/json":
+            body = json.loads(raw.decode("utf-8"))
+            if not isinstance(body, dict):
+                raise ValueError("JSON body must be an object")
+            values = {str(key): str(value) for key, value in body.items() if value is not None}
+        elif content_type == "multipart/form-data":
+            form = await request.form()
+            values = {str(key): str(value) for key, value in form.multi_items() if isinstance(value, str)}
+        elif content_type in {"application/x-www-form-urlencoded", "text/plain", ""}:
+            parsed = parse_qs(raw.decode("utf-8"), keep_blank_values=True)
+            values = {key: entries[-1] for key, entries in parsed.items() if entries}
+        else:
+            raise HTTPException(status_code=415, detail="Use JSON, URL-encoded, or multipart form data")
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid mAirList log payload") from exc
+    normalized = {key.strip().lower(): value.strip() for key, value in values.items()}
+    supplied = request.query_params.get("token", "") or bearer or normalized.pop("token", "")
+    expected = source.get("webhook_secret_hash") or ""
+    actual = hashlib.sha256(supplied.encode("utf-8")).hexdigest() if supplied else ""
+    if not supplied or not hmac.compare_digest(actual, expected):
+        raise HTTPException(status_code=401, detail="Invalid mAirList token")
+    def value(*keys: str) -> str:
+        for key in keys:
+            found = normalized.get(key.lower())
+            if found:
+                return found
+        return ""
+    artist = value("artist", "%a")
+    title = value("title", "%b", "current_title")
+    if not title:
+        raise HTTPException(status_code=422, detail="mAirList log entry is missing title (%b)")
+    duration = None
+    duration_raw = value("duration", "%l", "length", "%L")
+    if duration_raw:
+        try:
+            duration = int(float(duration_raw))
+            if duration < 0 or duration > 86400:
+                duration = None
+        except (TypeError, ValueError, OverflowError):
+            duration = None
+    listeners = None
+    listeners_raw = value("listeners", "%#")
+    if listeners_raw:
+        try:
+            listeners = max(0, min(10000000, int(listeners_raw)))
+        except (TypeError, ValueError, OverflowError):
+            listeners = None
+    received_at = datetime.now(timezone.utc)
+    station_id = source.get("station_id") or source["id"]
+    metadata = {
+        "id": source["id"], "station_id": station_id, "name": source["name"],
+        "shortcode": station_id, "input_type": "mairlist", "online": True,
+        "artist": artist[:300], "title": title[:500],
+        "album": value("album", "%u{album}")[:300],
+        "art": value("art", "artwork_url")[:2048],
+        "duration": duration,
+        "asset_type": value("item_type", "type", "%i")[:80],
+        "dj": value("dj", "show", "show_name")[:200] or None,
+        "listeners": listeners,
+        "next_title": value("next_title", "nexttitle", "%+b")[:500],
+        "received_at": received_at.isoformat(), "played_at": received_at.isoformat(),
+    }
+    next_artist = value("next_artist", "%+a")
+    if next_artist:
+        metadata["next_artist"] = next_artist[:300]
+    changed = record_now_playing(metadata, metadata["received_at"])
+    metadata["metadata_changed"] = changed
+    latest_stations[:] = [item for item in latest_stations if item.get("id") != source["id"]]
+    latest_stations.append(metadata)
+    if changed:
+        await dispatch_metadata(metadata)
+    return {"accepted": True, "metadata_changed": changed, "station_id": station_id}
+
+
+@app.post("/api/inputs/{input_id}/rotate-megaseg-token")
+async def rotate_megaseg_token(input_id: str) -> dict[str, Any]:
+    source = get_megaseg_input(input_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="MegaSeg input not found")
+    existing = get_input(input_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Input not found")
+    token = secrets.token_urlsafe(32)
+    from app.database import save_input as persist_input
+    payload = {**existing, "webhook_secret_hash": hashlib.sha256(token.encode("utf-8")).hexdigest()}
+    saved = persist_input(payload)
+    return {"input": saved, "megaseg_token": token, "megaseg_url": f"/api/megaseg/{input_id}"}
+
+
+async def process_megaseg_values(source: dict[str, Any], values: dict[str, Any], supplied_token: str = "") -> dict[str, Any]:
+    """Authenticate and dispatch one MegaSeg metadata object from HTTP or TCP."""
+    normalized = {str(key).strip().lower(): str(value).strip() for key, value in values.items() if value is not None}
+    supplied = supplied_token or normalized.pop("token", "")
+    expected = source.get("webhook_secret_hash") or ""
+    actual = hashlib.sha256(supplied.encode("utf-8")).hexdigest() if supplied else ""
+    if not supplied or not hmac.compare_digest(actual, expected):
+        raise HTTPException(status_code=401, detail="Invalid MegaSeg token")
+
+    def value(*keys: str) -> str:
+        for key in keys:
+            found = normalized.get(key.lower())
+            if found:
+                return found
+        return ""
+
+    artist = value("artist", "%artist", "%artist%")
+    title = value("title", "%title", "%title%")
+    album = value("album", "%album", "%album%")
+    now_playing = value("nowplaying", "now_playing", "%nowplaying", "%nowplaying%")
+    if not title and now_playing:
+        if " - " in now_playing:
+            artist, title = (part.strip() for part in now_playing.split(" - ", 1))
+        else:
+            title = now_playing
+    if not title:
+        raise HTTPException(status_code=422, detail="MegaSeg notification is missing title (%Title%)")
+    duration = None
+    duration_raw = value("duration", "lengthseconds", "%lengthseconds", "%lengthseconds%", "seconds")
+    if duration_raw:
+        try:
+            duration = int(float(duration_raw))
+            if duration < 0 or duration > 86400:
+                duration = None
+        except (TypeError, ValueError, OverflowError):
+            duration = None
+    listeners = None
+    listeners_raw = value("listeners", "listener_count")
+    if listeners_raw:
+        try:
+            listeners = max(0, min(10000000, int(listeners_raw)))
+        except (TypeError, ValueError, OverflowError):
+            listeners = None
+    received_at = datetime.now(timezone.utc)
+    station_id = source.get("station_id") or source["id"]
+    metadata = {
+        "id": source["id"], "station_id": station_id, "name": source["name"],
+        "shortcode": station_id, "input_type": "megaseg", "online": True,
+        "artist": artist[:300], "title": title[:500], "album": album[:300],
+        "art": value("art", "artwork_url")[:2048], "duration": duration,
+        "asset_type": value("asset_type", "item_type")[:80],
+        "dj": value("dj", "show", "show_name")[:200] or None,
+        "listeners": listeners, "next_title": value("next_title", "nexttitle")[:500],
+        "record_id": value("recordid", "%recordid", "%recordid%")[:300],
+        "notes": value("notes", "%notes", "%notes%")[:1000], "genre": value("genre", "%genre", "%genre%")[:120],
+        "received_at": received_at.isoformat(), "played_at": received_at.isoformat(),
+    }
+    changed = record_now_playing(metadata, metadata["received_at"])
+    metadata["metadata_changed"] = changed
+    latest_stations[:] = [item for item in latest_stations if item.get("id") != source["id"]]
+    latest_stations.append(metadata)
+    if changed:
+        await dispatch_metadata(metadata)
+    return {"accepted": True, "metadata_changed": changed, "station_id": station_id}
+
+
+async def handle_megaseg_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, source: dict[str, Any]) -> None:
+    """Receive one MegaSeg 6.3+ JSON-over-TCP metadata object."""
+    raw = bytearray()
+    try:
+        while len(raw) <= 65536:
+            try:
+                chunk = await asyncio.wait_for(reader.read(4096), timeout=3.0)
+            except asyncio.TimeoutError:
+                if raw:
+                    break
+                raise ValueError("No MegaSeg JSON data received before timeout.")
+            if not chunk:
+                break
+            raw.extend(chunk)
+            if len(raw) > 65536:
+                raise ValueError("MegaSeg TCP JSON message exceeds 64 KiB.")
+        if not raw:
+            raise ValueError("MegaSeg sent an empty TCP metadata message.")
+        payload = json.loads(bytes(raw).decode("utf-8").strip())
+        if not isinstance(payload, dict):
+            raise ValueError("MegaSeg TCP payload must be a JSON object.")
+        await process_megaseg_values(source, payload)
+    except asyncio.CancelledError:
+        raise
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError, HTTPException) as exc:
+        logger.warning("MegaSeg TCP input %s rejected a metadata message: %s", source.get("id"), exc)
+    finally:
+        writer.close()
+        with suppress(Exception):
+            await writer.wait_closed()
+
+
+async def megaseg_listener_loop() -> None:
+    """Maintain one TCP JSON listener per enabled MegaSeg input."""
+    while True:
+        try:
+            configured = _configured_tcp_listener_inputs("megaseg", "megaseg_tcp_port", 9001)
+            desired = {str(item["id"]): item for item in configured}
+            for input_id, server in list(megaseg_servers.items()):
+                source = desired.get(input_id)
+                config = json.loads(source.get("input_config") or "{}") if source else {}
+                port = int(config.get("megaseg_tcp_port") or 9001) if source else None
+                signature = json.dumps(source.get("input_config") or "{}", sort_keys=True) if source else ""
+                if not source or megaseg_server_configs.get(input_id) != signature or (server.sockets and server.sockets[0].getsockname()[1] != port):
+                    server.close()
+                    await server.wait_closed()
+                    megaseg_servers.pop(input_id, None)
+                    megaseg_server_configs.pop(input_id, None)
             occupied = _occupied_tcp_listener_ports()
             for input_id, source in desired.items():
                 if input_id in megaseg_servers:
