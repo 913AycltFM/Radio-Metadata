@@ -241,6 +241,7 @@ def initialize_database() -> None:
             "site_address": "ALTER TABLE rds_outputs ADD COLUMN site_address INTEGER NOT NULL DEFAULT 0",
             "encoder_address": "ALTER TABLE rds_outputs ADD COLUMN encoder_address INTEGER NOT NULL DEFAULT 0",
             "encoder_profile": "ALTER TABLE rds_outputs ADD COLUMN encoder_profile TEXT NOT NULL DEFAULT 'uecp_rds_encoders'",
+            "fm_core": "ALTER TABLE rds_outputs ADD COLUMN fm_core TEXT NOT NULL DEFAULT 'fm1'",
         }.items():
             if column not in rds_output_columns:
                 connection.execute(statement)
@@ -1220,19 +1221,20 @@ def save_rds_output(item: dict[str, Any]) -> dict[str, Any]:
     with db_connection() as connection:
         connection.execute("""
             INSERT INTO rds_outputs
-                (id, name, station_id, protocol, encoder_profile, connection_type, transport, host, port,
+                (id, name, station_id, protocol, encoder_profile, fm_core, connection_type, transport, host, port,
                  serial_port, baud_rate, site_address, encoder_address, enabled)
             VALUES
-                (:id, :name, :station_id, :protocol, :encoder_profile, :connection_type, :transport, :host, :port,
+                (:id, :name, :station_id, :protocol, :encoder_profile, :fm_core, :connection_type, :transport, :host, :port,
                  :serial_port, :baud_rate, :site_address, :encoder_address, :enabled)
             ON CONFLICT(id) DO UPDATE SET
                 name=excluded.name, station_id=excluded.station_id, protocol=excluded.protocol,
-                encoder_profile=excluded.encoder_profile, connection_type=excluded.connection_type, transport=excluded.transport,
+                encoder_profile=excluded.encoder_profile, fm_core=excluded.fm_core,
+                connection_type=excluded.connection_type, transport=excluded.transport,
                 host=excluded.host, port=excluded.port, serial_port=excluded.serial_port,
                 baud_rate=excluded.baud_rate, site_address=excluded.site_address,
                 encoder_address=excluded.encoder_address, enabled=excluded.enabled,
                 updated_at=CURRENT_TIMESTAMP
-        """, {**item, "encoder_profile": item.get("encoder_profile", "uecp_rds_encoders"), "enabled": int(bool(item["enabled"]))})
+        """, {**item, "encoder_profile": item.get("encoder_profile", "uecp_rds_encoders"), "fm_core": item.get("fm_core", "fm1"), "enabled": int(bool(item["enabled"]))})
     return get_rds_output(item["id"]) or item
 
 
