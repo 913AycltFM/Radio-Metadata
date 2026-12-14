@@ -12,6 +12,42 @@ from app.output_registry import RDS_OUTPUT_PROFILES
 
 
 class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
+    def test_rds_output_rejects_mismatched_connection_and_transport_pairs(self):
+        common = {"name": "Test RDS", "host": "192.0.2.10", "port": 10001}
+        with self.assertRaisesRegex(ValueError, "Audemat UDP delivery requires an Ethernet connection"):
+            main.RDSOutput(
+                **common, encoder_profile="audemat_fmb80_fmb50",
+                connection_type="usb", transport="udp",
+            )
+        with self.assertRaisesRegex(ValueError, "Audemat FMB50/FMB80 ASCII automation"):
+            main.RDSOutput(
+                **common, encoder_profile="audemat_fmb80_fmb50",
+                connection_type="ethernet", transport="tcp",
+            )
+        with self.assertRaisesRegex(ValueError, "BreakawayOne RDS requires Ethernet HTTP Access"):
+            main.RDSOutput(
+                **common, encoder_profile="breakawayone_rds",
+                connection_type="serial_rs232", transport="serial", serial_port="/dev/ttyUSB0",
+            )
+        with self.assertRaisesRegex(ValueError, "Ethernet connections require TCP or UDP"):
+            main.RDSOutput(
+                **common, encoder_profile="uecp_rds_encoders",
+                connection_type="ethernet", transport="serial", serial_port="/dev/ttyUSB0",
+            )
+
+    def test_builtin_rds_interface_requires_an_explicit_underlying_transport(self):
+        with self.assertRaisesRegex(ValueError, "Network connections require a host and port"):
+            main.RDSOutput(
+                name="Built-in TCP", encoder_profile="uecp_rds_encoders",
+                connection_type="builtin", transport="tcp",
+            )
+        serial_output = main.RDSOutput(
+            name="Built-in serial", encoder_profile="uecp_rds_encoders",
+            connection_type="builtin", transport="serial", serial_port="/dev/ttyS0",
+        )
+        self.assertEqual(serial_output.connection_type, "builtin")
+        self.assertEqual(serial_output.transport, "serial")
+
     def test_builds_uecp_frame_with_static_ps_and_dynamic_radio_text(self):
         profile = {"ps_name": "AYCLTFM "}
         metadata = {"artist": "Beyoncé", "title": "Café"}
