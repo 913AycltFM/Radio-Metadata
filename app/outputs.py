@@ -169,8 +169,12 @@ async def deliver_npr_cadence(
             episode = row.get("episode") if isinstance(row, dict) else None
             if not isinstance(episode, dict):
                 continue
-            start_utc = (episode.get("start") or {}).get("utc")
-            end_utc = (episode.get("end") or {}).get("utc")
+            start_value = episode.get("start")
+            end_value = episode.get("end")
+            if not isinstance(start_value, dict) or not isinstance(end_value, dict):
+                continue
+            start_utc = start_value.get("utc")
+            end_utc = end_value.get("utc")
             if not episode.get("episodeId") or not start_utc or not end_utc:
                 continue
             start_dt = datetime.fromisoformat(str(start_utc).replace("Z", "+00:00"))
