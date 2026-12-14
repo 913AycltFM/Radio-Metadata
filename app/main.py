@@ -291,10 +291,6 @@ class InputCreate(BaseModel):
             elif self.vendor_transport == "http":
                 if self.base_url is None or self.base_url.scheme not in {"http", "https"}:
                     raise ValueError("Enter the vendor's documented HTTP or HTTPS metadata URL.")
-                if self.auth_type == "bearer" and not self.auth_token.strip():
-                    raise ValueError("Enter the bearer token for this metadata endpoint.")
-                if self.auth_type == "basic" and not self.auth_username.strip():
-                    raise ValueError("Enter the username for this metadata endpoint.")
             elif self.vendor_transport == "tcp":
                 if not self.tcp_host.strip() or self.tcp_port is None:
                     raise ValueError("Enter the host and port of the vendor's documented TCP metadata service.")
@@ -539,10 +535,6 @@ class InputCreate(BaseModel):
             if self.base_url is None or self.base_url.scheme not in {"http", "https"}:
                 raise ValueError("HTTP and RSS inputs require an HTTP or HTTPS URL.")
             if self.input_type == "http":
-                if self.auth_type == "bearer" and not self.auth_token.strip():
-                    raise ValueError("Enter a bearer token.")
-                if self.auth_type == "basic" and not self.auth_username.strip():
-                    raise ValueError("Enter a basic-auth username.")
                 if len(self.custom_headers) > 20 or any(not re.fullmatch(r"[A-Za-z0-9-]{1,100}", k) or len(v)>2000 for k,v in self.custom_headers.items()):
                     raise ValueError("Custom headers are invalid.")
             allowed = {"artist","title","album","art","duration","asset_type","dj","listeners","next_title"}
@@ -5859,6 +5851,11 @@ async def run_input_connection_test(source: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/api/inputs/test")
 async def test_input_connection(item: InputCreate) -> dict[str, Any]:
+    if item.input_type in {"http", "vendor_profile", "arrakis_apex", "dalet_galaxy", "genesys", "iautomate_radio", "live365", "radio_cloud"}:
+        if item.auth_type == "bearer" and not item.auth_token.strip():
+            raise HTTPException(status_code=422, detail="Enter a bearer token.")
+        if item.auth_type == "basic" and not item.auth_username.strip():
+            raise HTTPException(status_code=422, detail="Enter a basic-auth username.")
     source = input_payload(item)
     source["id"] = "connection-test"
     return await run_input_connection_test(source)
@@ -5875,6 +5872,11 @@ async def test_saved_input_connection(input_id: str) -> dict[str, Any]:
 
 @app.post("/api/inputs", status_code=201)
 async def create_input(item: InputCreate) -> dict[str, Any]:
+    if item.input_type in {"http", "vendor_profile", "arrakis_apex", "dalet_galaxy", "genesys", "iautomate_radio", "live365", "radio_cloud"}:
+        if item.auth_type == "bearer" and not item.auth_token.strip():
+            raise HTTPException(status_code=422, detail="Enter a bearer token.")
+        if item.auth_type == "basic" and not item.auth_username.strip():
+            raise HTTPException(status_code=422, detail="Enter a basic-auth username.")
     if item.input_type == "breakawaycd" and bool(item.mqtt_username.strip()) != bool(item.mqtt_password):
         raise HTTPException(status_code=422, detail="Enter both MQTT username and password, or leave both blank.")
     if item.input_type == "acrcloud" and (not item.acrcloud_access_key.strip() or not item.acrcloud_access_secret.strip()):
@@ -5951,6 +5953,11 @@ async def update_input(input_id: str, item: InputUpdate) -> dict[str, Any]:
             if not next_config.get(secret) and previous_config.get(secret):
                 next_config[secret] = previous_config[secret]
         payload["input_config"] = json.dumps(next_config)
+        if item.input_type in {"http", "vendor_profile", "arrakis_apex", "dalet_galaxy", "genesys", "iautomate_radio", "live365", "radio_cloud"}:
+            if item.auth_type == "bearer" and not next_config.get("auth_token"):
+                raise HTTPException(status_code=422, detail="Enter a bearer token or keep the saved credential.")
+            if item.auth_type == "basic" and not next_config.get("auth_username"):
+                raise HTTPException(status_code=422, detail="Enter a basic-auth username or keep the saved credential.")
         if item.input_type == "acrcloud" and (not next_config.get("acrcloud_access_key") or not next_config.get("acrcloud_access_secret")):
             raise HTTPException(status_code=422, detail="ACRCloud access key and access secret are required.")
     if item.input_type == "spinitron":
