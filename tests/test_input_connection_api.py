@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from pathlib import Path
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
@@ -46,6 +47,13 @@ class InputConnectionTestApiTests(unittest.TestCase):
                     save.call_args.args[0]["webhook_secret_hash"],
                     "existing-sha256-hash",
                 )
+
+    def test_audiovault_form_payload_includes_all_connection_settings(self):
+        source = Path("static/app.js").read_text(encoding="utf-8")
+        self.assertIn(
+            'if(type==="audiovault"){payload.audiovault_host=String(f.get("audiovault_host")||"").trim();payload.audiovault_port=Number(f.get("audiovault_port")||4321);payload.audiovault_version=String(f.get("audiovault_version")||"10+");}',
+            source,
+        )
 
     def test_changing_input_type_clears_previous_push_token_hash(self):
         existing = {
