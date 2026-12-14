@@ -720,7 +720,7 @@ async def deliver_pathfinder_core(destination: dict[str, Any], metadata: dict[st
     use_tls = destination.get("pathfinder_tls", True) is not False
     try:
         port = int(destination.get("port") or (9602 if use_tls else 9600))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         port = 0
     if (not host or not username or not password or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", slot)
             or any(char.isspace() for char in username) or any(char.isspace() for char in password)
