@@ -918,7 +918,10 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
 
     if transport in {"tcp", "udp"}:
         host = str(destination.get("host") or "").strip()
-        port = int(destination.get("port") or 0)
+        try:
+            port = int(destination.get("port") or 0)
+        except (TypeError, ValueError, OverflowError):
+            return {"success": False, "status_code": None, "message": "TCP/UDP port must be an integer between 1 and 65535."}
         if not host or not 1 <= port <= 65535:
             return {"success": False, "status_code": None, "message": "TCP/UDP host or port is not configured."}
         if transport == "tcp":
