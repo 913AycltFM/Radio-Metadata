@@ -7238,6 +7238,8 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
     saved.pop("server_password", None)
     saved["pathfinder_password_configured"] = bool(payload.get("server_password"))
     saved.pop("cadence_client_secret", None)
+    saved.pop("ftp_password", None)
+    saved["ftp_password_configured"] = bool(payload.get("ftp_password"))
     saved.pop("wordpress_station_key", None)
     saved["wordpress_key_configured"] = bool(payload.get("wordpress_station_key"))
     saved.pop("tunein_partner_key", None)
