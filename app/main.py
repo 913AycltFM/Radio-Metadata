@@ -5938,6 +5938,10 @@ async def update_input(input_id: str, item: InputUpdate) -> dict[str, Any]:
         # Keep the existing token hash when editing connector settings.
         # The raw token is intentionally not stored or returned here.
         payload["webhook_secret_hash"] = existing.get("webhook_secret_hash")
+    elif existing.get("input_type") != item.input_type:
+        # Revoke credentials tied to the previous connector type. An empty
+        # string intentionally clears the database's COALESCE-preserved hash.
+        payload["webhook_secret_hash"] = ""
     if item.input_type in {"http", "acrcloud", "nprmetapub", "spinitron", "openweather", "breakawaycd"} and existing.get("input_config"):
         previous_config = json.loads(existing["input_config"] or "{}")
         next_config = json.loads(payload["input_config"])
