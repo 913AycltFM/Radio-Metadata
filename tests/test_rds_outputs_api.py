@@ -22,6 +22,37 @@ class RDSOutputProfilePersistenceTests(unittest.TestCase):
         self.path_patch.stop()
         self.tempdir.cleanup()
 
+    def test_all_encoder_configuration_fields_survive_save_update_and_reload(self):
+        original = {
+            "id": "breakaway-studio", "name": "Breakaway Studio",
+            "encoder_profile": "breakawayone_rds", "station_id": "main",
+            "protocol": "breakawayone_http", "fm_core": "fm3",
+            "connection_type": "ethernet", "transport": "tcp",
+            "host": "192.0.2.30", "port": 8282, "serial_port": "",
+            "baud_rate": 9600, "site_address": 12, "encoder_address": 7,
+            "enabled": True,
+        }
+        saved = database.save_rds_output(original)
+        self.assertEqual(saved["fm_core"], "fm3")
+        self.assertEqual(saved["station_id"], "main")
+        self.assertTrue(saved["enabled"])
+
+        updated = {
+            **original, "name": "Breakaway Studio 2", "fm_core": "fm4",
+            "station_id": "hd2", "host": "192.0.2.31",
+            "site_address": 21, "encoder_address": 9, "enabled": False,
+        }
+        database.save_rds_output(updated)
+        reloaded = database.get_rds_output("breakaway-studio")
+        for field in (
+            "name", "encoder_profile", "station_id", "protocol", "fm_core",
+            "connection_type", "transport", "host", "port", "serial_port",
+            "baud_rate", "site_address", "encoder_address",
+        ):
+            self.assertEqual(reloaded[field], updated[field], field)
+        self.assertFalse(reloaded["enabled"])
+        self.assertEqual(database.list_rds_outputs()[0]["fm_core"], "fm4")
+
     def test_encoder_profile_is_saved_and_returned(self):
         item = database.save_rds_output({
             "id": "main-rds", "name": "Main FM RDS",
