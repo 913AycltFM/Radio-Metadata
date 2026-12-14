@@ -62,7 +62,7 @@ A profile is considered verified only after the applicable checks below are comp
 
 ## Latest CI result
 
-The audit branch pull request passed GitHub Actions run 1608: **766 tests passed**, including the dashboard JavaScript syntax check. This confirms the automated regression suite only; live vendor and hardware tests remain outstanding.
+GitHub Actions workflow #1620 on `main` passed: **771 tests passed**, including the dashboard JavaScript syntax check. This run includes Icecast/SHOUTcast delivery-response regression tests and RDS TCP/UDP/serial transport tests (including serial short-write, oversized UDP payload, and invalid TCP port failures). CI confirms automated behavior only; live vendor services and physical encoder/firmware compatibility remain outstanding.
 
 ## Important reporting rule
 
