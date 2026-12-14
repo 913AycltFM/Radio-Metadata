@@ -45,6 +45,21 @@ class PathfinderOutputTests(unittest.IsolatedAsyncioTestCase):
         }
         self.metadata = {"artist": "Test Artist", "title": "Test Track"}
 
+
+    async def test_output_list_uses_redacted_password_configured_flag(self):
+        from app.main import outputs as outputs_endpoint
+
+        listed = [{
+            "id": "pathfinder", "output_type": "pathfinder_core",
+            "password_configured": True,
+        }]
+        with patch("app.main.list_outputs", return_value=listed):
+            result = await outputs_endpoint()
+
+        output = result["outputs"][0]
+        self.assertTrue(output["pathfinder_password_configured"])
+        self.assertNotIn("server_password", output)
+
     async def test_sapv2_login_and_acknowledged_memory_slot_update(self):
         reader = FakeSapV2Reader([
             b"LOGIN successful\r\n",
