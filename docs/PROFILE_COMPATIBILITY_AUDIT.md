@@ -62,7 +62,7 @@ A profile is considered verified only after the applicable checks below are comp
 
 ## Latest CI result
 
-GitHub Actions workflow #1620 on `main` passed: **771 tests passed**, including the dashboard JavaScript syntax check. This run includes Icecast/SHOUTcast delivery-response regression tests and RDS TCP/UDP/serial transport tests (including serial short-write, oversized UDP payload, and invalid TCP port failures). CI confirms automated behavior only; live vendor services and physical encoder/firmware compatibility remain outstanding.
+GitHub Actions Tests workflow #1626 on `main` passed: **775 tests passed**, including the dashboard JavaScript syntax check. This run includes the Pathfinder Core SapV2 mocked protocol tests for accepted login and Memory Slot acknowledgment, rejected login, and missing acknowledgment. Earlier regression coverage includes Icecast/SHOUTcast delivery-response checks and RDS TCP/UDP/serial transport failures. CI confirms automated behavior only; live vendor services, Pathfinder Core hardware, and physical encoder/firmware compatibility remain outstanding.
 
 ## Important reporting rule
 
