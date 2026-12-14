@@ -68,6 +68,28 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         record.assert_called_once()
         self.assertTrue(record.call_args.args[2]["success"])
 
+    async def test_orban_optimod_tcp_failure_is_logged_as_failed_delivery(self):
+        output = {
+            "id": "orban-main", "name": "Main Orban", "station_id": "main",
+            "encoder_profile": "orban_optimod", "protocol": "orban_telnet",
+            "transport": "tcp", "host": "127.0.0.1", "port": 23,
+            "enabled": True,
+        }
+        transport = Mock()
+        transport.send = AsyncMock(side_effect=OSError("connection refused"))
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.TCPTransport", return_value=transport),
+            patch.object(main, "record_output_log") as record,
+        ):
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Test Artist", "title": "Test Song"})
+        transport.send.assert_awaited_once()
+        record.assert_called_once()
+        result = record.call_args.args[2]
+        self.assertFalse(result["success"])
+        self.assertIn("connection refused", result["message"])
+
     async def test_orban_optimod_rejects_missing_title_without_sending(self):
         output = {
             "id": "orban-main", "name": "Main Orban", "station_id": "main",
