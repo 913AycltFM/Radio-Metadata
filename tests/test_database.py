@@ -83,6 +83,36 @@ class DatabaseTests(unittest.TestCase):
         self.assertIn("preserve-me", archived["original_record_json"])
         self.assertEqual(database.list_outputs(), [])
 
+    def test_rds_output_persists_breakawayone_fm_core_across_create_update_and_reload(self):
+        item = {
+            "id": "breakaway-main", "name": "BreakawayOne Main", "station_id": "main",
+            "protocol": "breakawayone_http", "encoder_profile": "breakawayone_rds",
+            "fm_core": "fm3", "connection_type": "ethernet", "transport": "tcp",
+            "host": "192.0.2.20", "port": 8282, "serial_port": "", "baud_rate": 9600,
+            "site_address": 0, "encoder_address": 0, "enabled": True,
+        }
+        created = database.save_rds_output(item)
+        self.assertEqual(created["fm_core"], "fm3")
+        self.assertEqual(database.get_rds_output("breakaway-main")["fm_core"], "fm3")
+        self.assertEqual(database.list_rds_outputs()[0]["fm_core"], "fm3")
+
+        item["fm_core"] = "fm4"
+        updated = database.save_rds_output(item)
+        self.assertEqual(updated["fm_core"], "fm4")
+        self.assertEqual(database.get_rds_output("breakaway-main")["fm_core"], "fm4")
+
+    def test_rds_output_defaults_fm_core_for_existing_records(self):
+        with database.db_connection() as connection:
+            connection.execute("""
+                INSERT INTO rds_outputs
+                    (id, name, station_id, protocol, encoder_profile, connection_type, transport,
+                     host, port, serial_port, baud_rate, site_address, encoder_address, enabled)
+                VALUES (?, ?, '*', 'uecp', 'uecp_rds_encoders', 'ethernet', 'tcp',
+                        '127.0.0.1', 10001, '', 9600, 0, 0, 0)
+            """, ("legacy-rds", "Legacy RDS"))
+        database.initialize_database()
+        self.assertEqual(database.get_rds_output("legacy-rds")["fm_core"], "fm1")
+
     def test_tunein_partner_key_is_persisted_but_redacted_from_output_list(self):
         item = {
             "id": "tunein-main", "name": "TuneIn Main", "output_type": "tunein_radio",
