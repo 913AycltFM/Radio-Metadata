@@ -62,8 +62,7 @@ A profile is considered verified only after the applicable checks below are comp
 
 ## Latest CI result
 
-GitHub Actions Tests workflow #1626 on `main` passed: **775 tests passed**, including the dashboard JavaScript syntax check. This run includes the Pathfinder Core SapV2 mocked protocol tests for accepted login and Memory Slot acknowledgment, rejected login, and missing acknowledgment. Earlier regression coverage includes Icecast/SHOUTcast delivery-response checks and RDS TCP/UDP/serial transport failures. CI confirms automated behavior only; live vendor services, Pathfinder Core hardware, and physical encoder/firmware compatibility remain outstanding.
-
+GitHub Actions Tests workflow for commit `446c8dc9db3aaebace3cdf04da2ef6a4edc916b8` (run ID `49379732585`) on `main` passed: **778 tests passed**, including the dashboard JavaScript syntax check and the generic TCP/UDP invalid-port regression tests. The GitHub Pages build and deploy workflow for the same commit (run ID `49379729283`) also completed successfully. Earlier regression coverage includes Pathfinder Core SapV2 mocked login and Memory Slot acknowledgment tests, Icecast/SHOUTcast delivery-response checks, and RDS TCP/UDP/serial transport failures. CI confirms automated behavior only; live vendor services, Pathfinder Core hardware, and physical encoder/firmware compatibility remain outstanding.
 ## Important reporting rule
 
 Do not describe a selectable or generic profile as a completed native integration. Do not describe CI success as proof of real-world vendor or hardware compatibility. Keep RDS profiles, settings, and drivers exclusively in the dedicated RDS Outputs area.
