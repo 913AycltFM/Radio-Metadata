@@ -1323,3 +1323,72 @@ class StreamSLiveEncoderOutputTests(unittest.TestCase):
         }, {"artist": "", "title": "Track"}))
         self.assertFalse(result["success"])
         self.assertIn("both artist and title", result["message"])
+
+
+class StreamingServerMetadataDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    class FakeResponse:
+        def __init__(self, status_code, text):
+            self.status_code = status_code
+            self.text = text
+            self.is_success = 200 <= status_code < 300
+
+    class FakeClient:
+        def __init__(self, response, calls):
+            self.response = response
+            self.calls = calls
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def get(self, url, *, params, auth=None):
+            self.calls.append({"url": url, "params": params, "auth": auth})
+            return self.response
+
+    async def test_icecast_requires_explicit_metadata_confirmation(self):
+        calls = []
+        response = self.FakeResponse(
+            200,
+            "<iceresponse><return>1</return><message>Metadata update successful</message></iceresponse>",
+        )
+        with patch("app.outputs.httpx.AsyncClient", side_effect=lambda **kwargs: self.FakeClient(response, calls)):
+            result = await deliver_output({
+                "output_type": "streamguys_icecast", "transport": "icecast",
+                "url": "https://stream.example", "mount": "/live.mp3",
+                "server_username": "source", "server_password": "secret",
+            }, {"artist": "Test Artist", "title": "Test Track"})
+        self.assertTrue(result["success"], result["message"])
+        self.assertEqual(result["message"], "Icecast confirmed the metadata update.")
+        self.assertEqual(calls[0]["url"], "https://stream.example/admin/metadata")
+        self.assertEqual(calls[0]["params"]["song"], "Test Artist - Test Track")
+        self.assertEqual(calls[0]["auth"], ("source", "secret"))
+
+    async def test_icecast_http_success_without_server_confirmation_is_not_success(self):
+        calls = []
+        response = self.FakeResponse(200, "<iceresponse><return>0</return><message>Mountpoint not found</message></iceresponse>")
+        with patch("app.outputs.httpx.AsyncClient", side_effect=lambda **kwargs: self.FakeClient(response, calls)):
+            result = await deliver_output({
+                "output_type": "streamguys_icecast", "transport": "icecast",
+                "url": "https://stream.example", "mount": "/missing.mp3",
+                "server_password": "secret",
+            }, {"artist": "Test Artist", "title": "Test Track"})
+        self.assertFalse(result["success"])
+        self.assertIn("did not confirm", result["message"])
+
+    async def test_shoutcast_http_error_is_reported_as_failure(self):
+        calls = []
+        response = self.FakeResponse(403, "Access denied")
+        with patch("app.outputs.httpx.AsyncClient", side_effect=lambda **kwargs: self.FakeClient(response, calls)):
+            result = await deliver_output({
+                "output_type": "custom_http", "transport": "shoutcast",
+                "url": "https://stream.example", "stream_id": 2,
+                "server_password": "wrong",
+            }, {"artist": "Test Artist", "title": "Test Track"})
+        self.assertFalse(result["success"])
+        self.assertEqual(result["status_code"], 403)
+        self.assertEqual(calls[0]["url"], "https://stream.example/admin.cgi")
+        self.assertEqual(calls[0]["params"]["sid"], "2")
+        self.assertEqual(calls[0]["params"]["mode"], "updinfo")
+        self.assertEqual(calls[0]["params"]["pass"], "wrong")
