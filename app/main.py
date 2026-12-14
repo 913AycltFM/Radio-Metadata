@@ -5933,7 +5933,10 @@ async def update_input(input_id: str, item: InputUpdate) -> dict[str, Any]:
     if not existing:
         raise HTTPException(status_code=404, detail="Input not found")
     payload = input_payload(item, input_id)
-    if item.input_type == "megaseg" and existing.get("input_type") == "megaseg":
+    token_input_types = {"webhook", "radioboss", "mairlist", "megaseg", "nextkast", "zenon"}
+    if item.input_type in token_input_types and existing.get("input_type") == item.input_type:
+        # Keep the existing token hash when editing connector settings.
+        # The raw token is intentionally not stored or returned here.
         payload["webhook_secret_hash"] = existing.get("webhook_secret_hash")
     if item.input_type in {"http", "acrcloud", "nprmetapub", "spinitron", "openweather", "breakawaycd"} and existing.get("input_config"):
         previous_config = json.loads(existing["input_config"] or "{}")
