@@ -129,5 +129,32 @@ class NPRCadenceOutputTests(unittest.TestCase):
             )
 
 
+    def test_skips_malformed_episode_time_objects_without_crashing(self):
+        requests = []
+        def handler(request):
+            requests.append(request)
+            if request.url.path.endswith("/auth/token"):
+                return httpx.Response(200, json={"access_token": "access-token"})
+            if request.url.path == "/api/cadence/episode":
+                return httpx.Response(200, json={"episodes": [
+                    {"episode": {
+                        "episodeId": "bad-start",
+                        "start": "not-an-object",
+                        "end": {"utc": "2026-12-10T21:00:00Z"},
+                    }},
+                    {"episode": {
+                        "episodeId": "bad-end",
+                        "start": {"utc": "2026-12-10T17:00:00Z"},
+                        "end": ["not-an-object"],
+                    }},
+                ]})
+            return httpx.Response(500)
+        result = self.run_sender(handler)
+        self.assertFalse(result["success"])
+        self.assertIn("no on-air episode", result["message"])
+        self.assertEqual(len(requests), 2)
+        self.assertFalse(any(request.url.path.endswith("/add-now") for request in requests))
+
+
 if __name__ == "__main__":
     unittest.main()
