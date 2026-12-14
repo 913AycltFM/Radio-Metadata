@@ -48,6 +48,17 @@ class InputConnectionTestApiTests(unittest.TestCase):
                     "existing-sha256-hash",
                 )
 
+    def test_openweather_blank_coordinates_remain_unset_in_form_payload(self):
+        source = Path("static/app.js").read_text(encoding="utf-8")
+        self.assertIn(
+            'payload.weather_latitude=String(f.get("weather_latitude")||"").trim()?Number(f.get("weather_latitude")):null;',
+            source,
+        )
+        self.assertIn(
+            'payload.weather_longitude=String(f.get("weather_longitude")||"").trim()?Number(f.get("weather_longitude")):null;',
+            source,
+        )
+
     def test_audiovault_form_payload_includes_all_connection_settings(self):
         source = Path("static/app.js").read_text(encoding="utf-8")
         self.assertIn(
