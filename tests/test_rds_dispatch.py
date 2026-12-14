@@ -169,6 +169,29 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Cafe", url)
         self.assertTrue(record.call_args.args[2]["success"])
 
+    async def test_breakawayone_http_error_is_recorded_as_failed_delivery(self):
+        from urllib.error import HTTPError
+        output = {
+            "id": "breakaway-main", "name": "BreakawayOne FM", "station_id": "main",
+            "encoder_profile": "breakawayone_rds", "protocol": "breakawayone_http",
+            "transport": "tcp", "host": "127.0.0.1", "port": 8282,
+            "fm_core": "fm1", "enabled": True,
+        }
+        error = HTTPError("http://127.0.0.1:8282/parameter/fm1/misc/rds_rt", 403, "Forbidden", None, None)
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.urlopen", side_effect=error),
+            patch.object(main, "record_output_log") as record,
+        ):
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": "Song"})
+        record.assert_called_once()
+        result = record.call_args.args[2]
+        self.assertFalse(result["success"])
+        self.assertIn("BreakawayOne HTTP Access request failed", result["message"])
+        self.assertIn("403", result["message"])
+
+
     async def test_breakawayone_rejects_missing_title_without_http_request(self):
         output = {
             "id": "breakaway-main", "name": "BreakawayOne FM", "station_id": "main",
