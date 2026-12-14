@@ -85,6 +85,48 @@ class InputConnectionTestApiTests(unittest.TestCase):
             source,
         )
 
+    def test_editing_vendor_http_profiles_preserves_saved_authentication(self):
+        vendor_types = ("vendor_profile", "dalet_galaxy", "genesys", "iautomate_radio", "live365", "radio_cloud")
+        for input_type in vendor_types:
+            with self.subTest(input_type=input_type):
+                existing_config = {
+                    "auth_type": "basic",
+                    "auth_token": "saved-bearer-token",
+                    "auth_username": "saved-user",
+                    "auth_password": "saved-password",
+                }
+                existing = {
+                    "id": "saved-input",
+                    "input_type": input_type,
+                    "input_config": __import__("json").dumps(existing_config),
+                }
+                payload = self.payload()
+                payload.update({
+                    "input_type": input_type,
+                    "auth_type": "basic",
+                    "vendor_profile": "live365" if input_type == "vendor_profile" else input_type,
+                    "vendor_transport": "http",
+                    "base_url": "https://vendor.example.com/metadata",
+                    "field_mapping": {"title": "title"},
+                })
+                with patch("app.database.get_input", return_value=existing), \\
+                     patch.object(main, "input_payload", return_value={
+                         "id": "saved-input", "input_type": input_type,
+                         "input_config": __import__("json").dumps({
+                             "auth_type": "basic",
+                             "auth_token": "",
+                             "auth_username": "",
+                             "auth_password": "",
+                         }),
+                     }), \\
+                     patch.object(main, "save_input", side_effect=lambda value: value) as save:
+                    response = self.client.put("/api/inputs/saved-input", json=payload)
+                self.assertEqual(response.status_code, 200, response.text)
+                saved_config = __import__("json").loads(save.call_args.args[0]["input_config"])
+                self.assertEqual(saved_config["auth_token"], "saved-bearer-token")
+                self.assertEqual(saved_config["auth_username"], "saved-user")
+                self.assertEqual(saved_config["auth_password"], "saved-password")
+
     def test_changing_input_type_clears_previous_push_token_hash(self):
         existing = {
             "id": "saved-input",
