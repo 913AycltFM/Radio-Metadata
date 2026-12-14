@@ -437,6 +437,56 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(record.call_args.args[2]["success"])
 
 
+    async def test_breakawayone_non_success_http_status_is_logged_as_failure(self):
+        output = {
+            "id": "breakaway-main", "name": "BreakawayOne FM", "station_id": "main",
+            "encoder_profile": "breakawayone_rds", "protocol": "breakawayone_http",
+            "transport": "tcp", "host": "127.0.0.1", "port": 8282,
+            "fm_core": "fm1", "enabled": True,
+        }
+        response = Mock()
+        response.status = 503
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        response.read = Mock(return_value=b"")
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.urlopen", return_value=response),
+            patch.object(main, "record_output_log") as record,
+        ):
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": "Song"})
+        result = record.call_args.args[2]
+        self.assertFalse(result["success"])
+        self.assertEqual(result["status_code"], 503)
+        self.assertIn("HTTP 503", result["message"])
+
+    async def test_uecp_failed_transport_does_not_advance_sequence(self):
+        output = {
+            "id": "uecp-failing", "name": "UECP failing encoder", "station_id": "main",
+            "encoder_profile": "uecp_rds_encoders", "protocol": "uecp",
+            "transport": "tcp", "host": "127.0.0.1", "port": 10001,
+            "enabled": True, "site_address": 0, "encoder_address": 0,
+        }
+        transport = Mock()
+        transport.send = AsyncMock(side_effect=OSError("connection refused"))
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch("app.rds.drivers.TCPTransport", return_value=transport),
+            patch.object(main, "record_output_log") as record,
+        ):
+            main.last_rds_sequence.pop("uecp-failing", None)
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": "Song"})
+            await main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": "Song"})
+        self.assertEqual(transport.send.await_count, 2)
+        first = decode_frame(transport.send.await_args_list[0].args[0])
+        second = decode_frame(transport.send.await_args_list[1].args[0])
+        self.assertEqual((first.sequence, second.sequence), (0, 0))
+        self.assertEqual(record.call_count, 2)
+        self.assertTrue(all(not call.args[2]["success"] for call in record.call_args_list))
+
+
 class RDSOutputDatabaseTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
