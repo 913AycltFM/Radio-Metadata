@@ -1,3 +1,4 @@
+import asyncio
 import os
 import tempfile
 import unittest
@@ -526,6 +527,36 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         result = record.call_args.args[2]
         self.assertFalse(result["success"])
         self.assertIn("network unreachable", result["message"])
+
+
+    async def test_concurrent_uecp_dispatches_use_distinct_ordered_sequence_numbers(self):
+        output = {
+            "id": "uecp-concurrent", "name": "UECP concurrent", "station_id": "main",
+            "encoder_profile": "uecp_rds_encoders", "protocol": "uecp",
+            "transport": "tcp", "host": "127.0.0.1", "port": 10001,
+            "enabled": True, "site_address": 0, "encoder_address": 0,
+        }
+        sequences = []
+
+        async def delayed_driver(destination, profile, metadata, sequence):
+            sequences.append(sequence)
+            await asyncio.sleep(0.01)
+            return {"success": True, "status_code": None, "message": "mock send"}
+
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True, "ps_name": "AYCLTFM "}),
+            patch.object(main, "list_rds_outputs", return_value=[output]),
+            patch.object(main, "get_rds_driver", return_value=delayed_driver),
+            patch.object(main, "record_output_log"),
+        ):
+            main.last_rds_sequence.pop("uecp-concurrent", None)
+            main.rds_output_locks.pop("uecp-concurrent", None)
+            await asyncio.gather(
+                main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": "First"}),
+                main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": "Second"}),
+            )
+        self.assertEqual(sequences, [0, 1])
+        self.assertEqual(main.last_rds_sequence["uecp-concurrent"], 2)
 
 
 class RDSOutputDatabaseTests(unittest.TestCase):
