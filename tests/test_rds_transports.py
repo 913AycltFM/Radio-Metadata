@@ -70,10 +70,6 @@ class RdsTransportTests(unittest.IsolatedAsyncioTestCase):
             await TCPTransport("127.0.0.1", 1, timeout=0.2).send(b"frame")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     async def test_serial_short_write_is_reported_as_transport_error(self):
         connection = Mock()
         connection.__enter__ = Mock(return_value=connection)
@@ -94,3 +90,7 @@ if __name__ == "__main__":
     async def test_tcp_rejects_invalid_port_before_connecting(self):
         with self.assertRaisesRegex(ValueError, "valid TCP port"):
             TCPTransport("127.0.0.1", 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
