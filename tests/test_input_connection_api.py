@@ -18,6 +18,7 @@ class InputConnectionTestApiTests(unittest.TestCase):
             "input_type": "azuracast",
             "base_url": "https://radio.example.com",
             "station_shortcode": "example_fm",
+            "station_id": "test-station",
             "enabled": True,
             "poll_interval_seconds": 15,
         }
