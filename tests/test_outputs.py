@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from app import database
 from app.outputs import DEFAULT_TEMPLATE, deliver_output, render_template
-from app.main import OutputCreate
+from app.main import OutputCreate, update_output
 
 
 class PlannedOutputProfileTests(unittest.IsolatedAsyncioTestCase):
@@ -713,6 +713,24 @@ class OutputDatabaseTests(unittest.TestCase):
         self.assertNotIn("ftp_password", listed)
         self.assertTrue(listed["ftp_password_configured"])
         self.assertEqual(database.get_output("ftp-target")["ftp_password"], "private-secret")
+    def test_ftp_password_is_redacted_from_update_response_and_preserved(self):
+        existing = {
+            "id": "ftp-update", "name": "FTP Target", "output_type": "custom_text_files_ftp",
+            "transport": "ftp", "ftp_host": "ftp.example.invalid", "ftp_port": 21,
+            "ftp_username": "station", "ftp_password": "existing-private-secret",
+            "ftp_remote_path": "/metadata/nowplaying.txt", "ftp_tls": True, "ftp_passive": True,
+        }
+        item = OutputCreate(
+            name="FTP Target Updated", output_type="custom_text_files_ftp", transport="ftp",
+            ftp_host="ftp.example.invalid", ftp_username="station",
+            ftp_remote_path="/metadata/nowplaying.txt", ftp_tls=True,
+        )
+        with patch("app.main.get_output", return_value=existing), patch("app.main.save_output", side_effect=lambda payload: dict(payload)) as save:
+            result = asyncio.run(update_output("ftp-update", item))
+        self.assertEqual(save.call_args.args[0]["ftp_password"], "existing-private-secret")
+        self.assertNotIn("ftp_password", result["output"])
+        self.assertTrue(result["output"]["ftp_password_configured"])
+
     def test_wordpress_station_key_is_persisted_but_redacted(self):
         database.save_output({
             "id": "wordpress", "name": "WordPress", "output_type": "wordpress_plugin",
