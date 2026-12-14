@@ -7210,7 +7210,8 @@ async def outputs() -> dict[str, Any]:
     items = list_outputs()
     for item in items:
         if item.get("output_type") == "pathfinder_core":
-            item["pathfinder_password_configured"] = bool(item.get("server_password"))
+            # list_outputs() redacts secrets and exposes only the configured flag.
+            item["pathfinder_password_configured"] = bool(item.get("password_configured"))
             item.pop("server_password", None)
     return {"count": len(items), "outputs": items}
 
