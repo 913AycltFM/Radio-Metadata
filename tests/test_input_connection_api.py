@@ -85,6 +85,14 @@ class InputConnectionTestApiTests(unittest.TestCase):
             source,
         )
 
+    def test_vendor_http_edit_form_restores_response_format_and_secret_hints(self):
+        source = Path("static/app.js").read_text(encoding="utf-8")
+        self.assertIn('((item?.response_format||"json")==="json"?"selected":"")', source)
+        self.assertIn('(item?.response_format==="xml"?"selected":"")', source)
+        self.assertIn('item?.auth_configured?"Leave blank to keep saved token":"Enter API token"', source)
+        self.assertIn('item?.auth_configured?"Leave blank to keep saved username":"API username"', source)
+        self.assertIn('item?.auth_configured?"Leave blank to keep saved password":"API password"', source)
+
     def test_editing_vendor_http_profiles_preserves_saved_authentication(self):
         vendor_types = ("vendor_profile", "dalet_galaxy", "genesys", "iautomate_radio", "live365", "radio_cloud")
         for input_type in vendor_types:
