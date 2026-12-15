@@ -606,8 +606,16 @@ async def deliver_iono_fm(destination: dict[str, Any], metadata: dict[str, Any])
 
 
 async def deliver_wordpress_plugin(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
-    """Send a MetaRadio WordPress trackinput form using the documented field names."""
+    """Send a Radio Metadata WordPress trackinput form using the plugin REST route and documented fields."""
     endpoint = str(destination.get("url") or "").strip()
+    # Accept either the WordPress site URL or its REST receiver URL. Also
+    # correct the earlier MetaRadio namespace used by the first integration draft.
+    parsed_endpoint = urlsplit(endpoint)
+    endpoint_path = parsed_endpoint.path.rstrip("/")
+    if endpoint_path in {"", "/"}:
+        endpoint = f"{parsed_endpoint.scheme}://{parsed_endpoint.netloc}/wp-json/radio-metadata/v1/trackinput/"
+    elif endpoint_path == "/wp-json/metaradio/v1/trackinput":
+        endpoint = f"{parsed_endpoint.scheme}://{parsed_endpoint.netloc}/wp-json/radio-metadata/v1/trackinput/"
     station = str(destination.get("wordpress_station") or "").strip()
     station_key = str(destination.get("wordpress_station_key") or "")
     timezone_name = str(destination.get("wordpress_timezone") or "America/Chicago").strip()
