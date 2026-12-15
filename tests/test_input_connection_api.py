@@ -87,11 +87,11 @@ class InputConnectionTestApiTests(unittest.TestCase):
 
     def test_vendor_http_edit_form_restores_response_format_and_secret_hints(self):
         source = Path("static/app.js").read_text(encoding="utf-8")
-        self.assertIn(''+((item?.response_format||"json")==="json"?"selected":"")+', source)
-        self.assertIn(''+(item?.response_format==="xml"?"selected":"")+', source)
-        self.assertIn(''+(item?.auth_configured?"Leave blank to keep saved token":"Enter API token")+'', source)
-        self.assertIn(''+(item?.auth_configured?"Leave blank to keep saved username":"API username")+'', source)
-        self.assertIn(''+(item?.auth_configured?"Leave blank to keep saved password":"API password")+'', source)
+        self.assertIn("'+((item?.response_format||\"json\")==\"json\"?\"selected\":\"\")+'", source)
+        self.assertIn("'+(item?.response_format===\"xml\"?\"selected\":\"\")+'", source)
+        self.assertIn("'+(item?.auth_configured?\"Leave blank to keep saved token\":\"Enter API token\")+'", source)
+        self.assertIn("'+(item?.auth_configured?\"Leave blank to keep saved username\":\"API username\")+'", source)
+        self.assertIn("'+(item?.auth_configured?\"Leave blank to keep saved password\":\"API password\")+'", source)
         self.assertNotIn('${(item?.response_format', source)
         self.assertNotIn('${(item?.auth_configured', source)
 
