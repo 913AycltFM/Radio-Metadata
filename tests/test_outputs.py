@@ -275,6 +275,98 @@ class PathfinderCoreConfigurationTests(unittest.TestCase):
                 server_password="secret", pathfinder_slot="Now.Playing",
             )
 
+
+class OutputCredentialUpdatePreservationTests(unittest.TestCase):
+    def test_blank_edit_fields_preserve_all_vendor_credentials_and_redact_responses(self):
+        cases = [
+            {
+                "id": "cadence", "field": "cadence_client_secret",
+                "flag": "cadence_secret_configured", "secret": "cadence-private",
+                "existing": {"cadence_client_id": "cadence-client"},
+                "item": OutputCreate(
+                    name="Cadence", output_type="npr_composer_playlist", transport="nprcadence",
+                    cadence_channel_id="123e4567-e89b-12d3-a456-426614174000",
+                    cadence_client_id="cadence-client",
+                ),
+            },
+            {
+                "id": "wordpress", "field": "wordpress_station_key",
+                "flag": "wordpress_key_configured", "secret": "wordpress-private",
+                "existing": {"wordpress_station": "main-fm"},
+                "item": OutputCreate(
+                    name="WordPress", output_type="wordpress_plugin", transport="http",
+                    method="POST", wordpress_station="main-fm",
+                ),
+            },
+            {
+                "id": "tunein", "field": "tunein_partner_key",
+                "flag": "tunein_partner_key_configured", "secret": "tunein-private",
+                "existing": {"tunein_station_id": "s12345", "tunein_partner_id": "partner"},
+                "item": OutputCreate(
+                    name="TuneIn", output_type="tunein_radio", transport="http",
+                    tunein_station_id="s12345", tunein_partner_id="partner",
+                ),
+            },
+            {
+                "id": "iono", "field": "iono_password",
+                "flag": "iono_password_configured", "secret": "iono-private",
+                "existing": {"iono_host": "stream.example.invalid", "iono_stream_id": "123_primary"},
+                "item": OutputCreate(
+                    name="Iono", output_type="iono_fm", transport="http",
+                    iono_host="stream.example.invalid", iono_stream_id="123_primary",
+                ),
+            },
+            {
+                "id": "aiir", "field": "aiir_password",
+                "flag": "aiir_password_configured", "secret": "aiir-private",
+                "existing": {"aiir_station_id": "12345"},
+                "item": OutputCreate(
+                    name="Aiir", output_type="aiir_cms", transport="http",
+                    aiir_station_id="12345",
+                ),
+            },
+            {
+                "id": "radioplayer", "field": "radioplayer_password",
+                "flag": "radioplayer_password_configured", "secret": "radioplayer-private",
+                "existing": {"radioplayer_rpuid": "12345", "radioplayer_username": "ingest"},
+                "item": OutputCreate(
+                    name="Radioplayer", output_type="radioplayer", transport="http",
+                    radioplayer_rpuid="12345", radioplayer_username="ingest",
+                ),
+            },
+            {
+                "id": "spinitron", "field": "spinitron_api_key",
+                "flag": "spinitron_api_key_configured", "secret": "spinitron-private",
+                "existing": {},
+                "item": OutputCreate(name="Spinitron", output_type="spinitron", transport="http", method="POST"),
+            },
+            {
+                "id": "pathfinder", "field": "server_password",
+                "flag": "pathfinder_password_configured", "secret": "pathfinder-private",
+                "existing": {"host": "192.0.2.10", "port": 9602, "server_username": "metadata", "pathfinder_slot": "NowPlaying"},
+                "item": OutputCreate(
+                    name="Pathfinder", output_type="pathfinder_core", transport="tcp",
+                    host="192.0.2.10", port=9602, server_username="metadata",
+                    pathfinder_slot="NowPlaying",
+                ),
+            },
+        ]
+        for case in cases:
+            with self.subTest(profile=case["id"]):
+                existing = {
+                    "id": case["id"], "name": case["id"], "output_type": case["item"].output_type,
+                    "transport": case["item"].transport, **case["existing"],
+                    case["field"]: case["secret"],
+                }
+                with patch("app.main.get_output", return_value=existing), patch(
+                    "app.main.save_output", side_effect=lambda payload: dict(payload)
+                ) as save:
+                    result = asyncio.run(update_output(case["id"], case["item"]))
+                self.assertEqual(save.call_args.args[0][case["field"]], case["secret"])
+                self.assertNotIn(case["field"], result["output"])
+                self.assertTrue(result["output"][case["flag"]])
+
+
 class OutputTemplateTests(unittest.TestCase):
     def test_default_template_renders_valid_json_and_escapes_quotes(self):
         metadata = {
