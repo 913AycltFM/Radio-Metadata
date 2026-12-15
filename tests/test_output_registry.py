@@ -99,6 +99,47 @@ class OutputRegistryTests(unittest.TestCase):
             with self.subTest(profile_id=profile_id):
                 self.assertEqual(OUTPUT_PROFILES[profile_id].adapter_status, "planned")
 
+    def test_general_and_rds_output_forms_cover_registry_and_model_fields(self):
+        import ast
+        from pathlib import Path
+        import re
+
+        root = Path(__file__).resolve().parents[1]
+        app_js = (root / "static" / "app.js").read_text(encoding="utf-8")
+        main_py = ast.parse((root / "app" / "main.py").read_text(encoding="utf-8"))
+
+        model_fields = {}
+        for node in main_py.body:
+            if isinstance(node, ast.ClassDef) and node.name in {"OutputCreate", "RDSOutput"}:
+                model_fields[node.name] = {
+                    item.target.id for item in node.body
+                    if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)
+                }
+
+        self.assertEqual(set(model_fields), {"OutputCreate", "RDSOutput"})
+
+        save_output_start = app_js.index("function saveOutput")
+        save_output_end = app_js.index("\nasync function deleteOutput", save_output_start)
+        save_output_source = app_js[save_output_start:save_output_end]
+        for field in model_fields["OutputCreate"]:
+            with self.subTest(model="OutputCreate", field=field):
+                self.assertIn(field, save_output_source)
+
+        save_rds_start = app_js.index("function saveRdsOutput")
+        save_rds_end = app_js.index("\nasync function deleteRdsOutput", save_rds_start)
+        save_rds_source = app_js[save_rds_start:save_rds_end]
+        for field in model_fields["RDSOutput"]:
+            with self.subTest(model="RDSOutput", field=field):
+                self.assertIn(field, save_rds_source)
+
+        rds_selector_start = app_js.index('<select name="encoder_profile"')
+        rds_selector_end = app_js.index("</select>", rds_selector_start)
+        rds_ui_profiles = set(re.findall(
+            r'<option value="([a-z0-9_]+)"',
+            app_js[rds_selector_start:rds_selector_end],
+        ))
+        self.assertEqual(rds_ui_profiles, RDS_OUTPUT_PROFILE_TYPES)
+
 
 if __name__ == "__main__":
     unittest.main()
