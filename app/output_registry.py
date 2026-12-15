@@ -42,7 +42,7 @@ _GENERAL_PROFILES = (
     ("icecast", "Icecast", "icecast", "generic"),
     ("iono_fm", "Iono.fm", "http", "implemented"),
     ("json_files_ftp", "JSON Files (+ FTP Upload)", "ftp", "generic"),
-    ("wordpress_plugin", "MetaRadio WordPress Plugin", "http", "implemented"),
+    ("wordpress_plugin", "Radio Metadata WordPress Plugin", "http", "implemented"),
     ("npr_composer_playlist", "NPR Composer (Add to Playlist)", "nprcadence", "implemented"),
     ("odr_padenc_itel", "ODR-PadEnc & ITEL DAB/DAB+ Encoders", "file", "implemented"),
     ("omnia9_streaming", "Omnia.9 Streaming", "http", "implemented"),
