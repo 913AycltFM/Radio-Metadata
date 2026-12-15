@@ -295,7 +295,7 @@ class OutputCredentialUpdatePreservationTests(unittest.TestCase):
                 "existing": {"wordpress_station": "main-fm"},
                 "item": OutputCreate(
                     name="WordPress", output_type="wordpress_plugin", transport="http",
-                    method="POST", wordpress_station="main-fm",
+                    method="POST", url="https://example.invalid/now-playing", wordpress_station="main-fm",
                 ),
             },
             {
