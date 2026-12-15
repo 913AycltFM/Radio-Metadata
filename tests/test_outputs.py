@@ -145,7 +145,7 @@ class WordPressPluginOutputTests(unittest.TestCase):
     def test_wordpress_plugin_requires_http_post_station_and_timezone(self):
         item = OutputCreate(
             name="WordPress", output_type="wordpress_plugin", transport="http",
-            method="POST", url="https://radio.example/wp-json/metaradio/v1/trackinput/",
+            method="POST", url="https://radio.example/wp-json/radio-metadata/v1/trackinput/",
             wordpress_station="main-fm", wordpress_station_key="station-secret",
             wordpress_timezone="America/Chicago",
         )
@@ -194,6 +194,29 @@ class WordPressPluginOutputTests(unittest.TestCase):
         self.assertEqual(client.fields["starttime"], ["2026-12-11 12:30:00"])
         self.assertEqual(client.headers["Content-Type"], "application/x-www-form-urlencoded")
         self.assertTrue(client.fields["playoutid"][0])
+
+    def test_wordpress_plugin_accepts_site_root_and_builds_plugin_rest_endpoint(self):
+        class Response:
+            status_code = 200
+            is_success = True
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs):
+                self.url = url
+                return Response()
+        client = Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(deliver_output({
+                "output_type": "wordpress_plugin", "transport": "http",
+                "url": "https://radio.example/",
+                "wordpress_station": "main-fm", "wordpress_station_key": "private-key",
+                "wordpress_timezone": "UTC",
+            }, {"artist": "Artist", "title": "Track", "duration": 180,
+                "received_at": "2026-12-11T18:30:00+00:00"}))
+        self.assertTrue(result["success"])
+        self.assertEqual(client.url, "https://radio.example/wp-json/radio-metadata/v1/trackinput/")
 
     def test_wordpress_plugin_rejects_missing_duration_or_start_time(self):
         from app.outputs import deliver_wordpress_plugin
