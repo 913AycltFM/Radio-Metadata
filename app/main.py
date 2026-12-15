@@ -1067,7 +1067,7 @@ class OutputCreate(BaseModel):
                 raise ValueError("Enter the Iono.fm stream ID supplied in the publisher dashboard.")
         if self.output_type == "wordpress_plugin":
             if self.transport != "http" or self.method != "POST":
-                raise ValueError("MetaRadio WordPress Plugin requires HTTP POST.")
+                raise ValueError("Radio Metadata WordPress Plugin requires HTTP POST.")
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", self.wordpress_station.strip()):
                 raise ValueError("Enter the WordPress station slug (letters, numbers, underscores, and hyphens).")
             try:
