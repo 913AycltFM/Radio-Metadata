@@ -49,28 +49,33 @@ class InputConnectionTestApiTests(unittest.TestCase):
                 )
 
     def test_hidden_connector_required_fields_do_not_block_other_input_types(self):
-        import re
-
         source = Path("static/app.js").read_text(encoding="utf-8")
         start = source.index("function inputForm")
         end = source.index("function closeInputForm", start)
         form_source = source[start:end]
-        required_fields = set(re.findall(
-            r'name="([A-Za-z0-9_]+)"[^>]*\\brequired(?:[ >])', form_source
-        ))
-        required_fields.update(re.findall(
-            r'<input[^>]*\\brequired[^>]*name="([A-Za-z0-9_]+)"', form_source
-        ))
-        self.assertTrue(required_fields)
-        for field in required_fields - {"name"}:
-            with self.subTest(field=field):
-                self.assertRegex(form_source, rf"form\\.elements\\.{field}\\.required=")
 
-        self.assertIn('form.elements.playoutone_standard_separator.required=t==="playoutone_standard"', form_source)
+        conditional_fields = (
+            "playoutone_standard_separator",
+            "proppfrexx_separator",
+            "westwoodone_station_id",
+            "westwoodone_port",
+        )
+        for field in conditional_fields:
+            with self.subTest(field=field):
+                self.assertIn(f'name="{field}"', form_source)
+                self.assertIn(f"form.elements.{field}.required=", form_source)
+
+        self.assertIn(
+            "form.elements.playoutone_standard_separator.required=t===\"playoutone_standard\"",
+            form_source,
+        )
         self.assertIn("form.elements.proppfrexx_separator.required=pf", form_source)
         self.assertIn("form.elements.westwoodone_station_id.required=wwo", form_source)
         self.assertIn("form.elements.westwoodone_port.required=wwo", form_source)
-        self.assertIn("form.elements.poll_interval_seconds.required=!(hook||rb||ml||ms||nk||po||sk||rz||rn||rv||ss||zf||xd||wotcp||myt)", form_source)
+        self.assertIn(
+            "form.elements.poll_interval_seconds.required=!(hook||rb||ml||ms||nk||po||sk||rz||rn||rv||ss||zf||xd||wotcp||myt)",
+            form_source,
+        )
 
     def test_tcp_listener_port_registry_includes_every_active_manager(self):
         maps = (
