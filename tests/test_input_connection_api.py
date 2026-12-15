@@ -77,8 +77,8 @@ class InputConnectionTestApiTests(unittest.TestCase):
             form_source,
         )
         self.assertIn('<form id="input-form" class="config-form" novalidate>', form_source)
-        self.assertIn('querySelectorAll("[required]")', form_source)
-        self.assertIn('!field.closest(".hidden")', form_source)
+        self.assertIn('querySelectorAll("[required]")', source)
+        self.assertIn('!field.closest(".hidden")', source)
 
     def test_tcp_listener_port_registry_includes_every_active_manager(self):
         maps = (
