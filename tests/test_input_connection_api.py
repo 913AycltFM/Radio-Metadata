@@ -109,7 +109,7 @@ class InputConnectionTestApiTests(unittest.TestCase):
                     "base_url": "https://vendor.example.com/metadata",
                     "field_mapping": {"title": "title"},
                 })
-                with patch("app.database.get_input", return_value=existing), \\
+                with patch("app.database.get_input", return_value=existing), \
                      patch.object(main, "input_payload", return_value={
                          "id": "saved-input", "input_type": input_type,
                          "input_config": __import__("json").dumps({
@@ -118,7 +118,7 @@ class InputConnectionTestApiTests(unittest.TestCase):
                              "auth_username": "",
                              "auth_password": "",
                          }),
-                     }), \\
+                     }), \
                      patch.object(main, "save_input", side_effect=lambda value: value) as save:
                     response = self.client.put("/api/inputs/saved-input", json=payload)
                 self.assertEqual(response.status_code, 200, response.text)
