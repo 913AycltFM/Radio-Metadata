@@ -286,7 +286,7 @@ class StationDirectoryOutputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.url,"https://api.radio.net/info/v2/pushmetadata/playingsong")
         self.assertEqual(client.params,{"broadcast":"station","artist":"Test Artist","title":"Test Track","apikey":"private-key","album":"Test Album"})
 
-    async def test_radioreg_posts_configured_webhook_with_api_key_and_cover_art(self):
+    async def test_radioreg_posts_stream_update_with_org_token_and_cover_art(self):
         class Response:
             status_code=200
             is_success=True
@@ -298,7 +298,7 @@ class StationDirectoryOutputTests(unittest.IsolatedAsyncioTestCase):
         client=Client()
         with patch("app.outputs.httpx.AsyncClient",return_value=client):
             result=await deliver_output({"output_type":"radioreg_net","transport":"http",
-                "radioreg_webhook_url":"https://api.radioreg.net/stream/update/stream-uuid",
+                "radioreg_stream_id":"stream-uuid",
                 "radioreg_org_token":"private-token","radioreg_send_cover_art":True},
                 {"artist":"Test Artist","title":"Test Track","next_artist":"Next Artist",
                  "next_title":"Next Track","duration":180,"played_at":"2026-12-16T03:00:00Z",
@@ -1487,7 +1487,7 @@ class OutputDatabaseTests(unittest.TestCase):
             ("mastodon_post", "mastodon_access_token", "mastodon-secret", {"mastodon_instance_url": "https://mastodon.social"}),
             ("bluesky_post", "bluesky_app_password", "bluesky-secret", {"bluesky_handle": "station.bsky.social"}),
             ("radiode", "radiode_api_key", "radio-de-secret", {"radiode_broadcast": "station"}),
-            ("radioreg_net", "radioreg_org_token", "radioreg-secret", {"radioreg_webhook_url": "https://api.radioreg.net/stream/update/stream-uuid"}),
+            ("radioreg_net", "radioreg_org_token", "radioreg-secret", {"radioreg_stream_id": "stream-uuid"}),
             ("getmeradio", "getmeradio_token", "getmeradio-secret", {"getmeradio_station_id": "12345"}),
             ("google_analytics_4", "ga4_api_secret", "ga4-secret", {"ga4_measurement_id": "G-ABC123", "ga4_client_id": "configured-server-client"}),
             ("matomo_analytics", "matomo_token_auth", "matomo-secret", {"matomo_url": "https://analytics.example.invalid", "matomo_site_id": "1", "matomo_visitor_id": "0123456789abcdef"}),
@@ -1879,7 +1879,7 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
                         radiode_broadcast="station", radiode_api_key="radio-de-key")
                 elif profile == "radioreg_net":
                     item = OutputCreate(name="Profile test", output_type=profile, transport="http",
-                        radioreg_webhook_url="https://api.radioreg.net/stream/update/stream-uuid", radioreg_org_token="rr_org_token")
+                        radioreg_stream_id="stream-uuid", radioreg_org_token="rr_org_token")
                 elif profile == "getmeradio":
                     item = OutputCreate(name="Profile test", output_type=profile, transport="http",
                         getmeradio_station_id="12345", getmeradio_token="getmeradio-token")
