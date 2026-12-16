@@ -1416,6 +1416,12 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
                     item = OutputCreate(name="Profile test", output_type=profile, transport="tcp",
                         host="127.0.0.1", port=9602, server_username="metadata",
                         server_password="secret", pathfinder_slot="NowPlaying", pathfinder_tls=True)
+                elif profile == "telegram_chat_message":
+                    item = OutputCreate(
+                        name="Profile test", output_type=profile, transport="telegram",
+                        telegram_bot_token="123456:abcdefghijklmnopqrstuvwxyzABCDE",
+                        telegram_chat_id="@station_channel",
+                    )
                 elif profile == "orban_opticodec":
                     item = OutputCreate(name="Profile test", output_type=profile,
                         transport="tcp", host="127.0.0.1", port=21100)
