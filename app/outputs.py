@@ -821,6 +821,26 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
             ),
         }
     transport = str(destination.get("transport") or "http").lower()
+    if transport == "groupme":
+        if profile_id != "groupme_chat_message":
+            return {"success": False, "status_code": None, "message": "GroupMe transport is reserved for the GroupMe Chat Message output profile."}
+        bot_id = str(destination.get("groupme_bot_id") or "").strip()
+        if not bot_id:
+            return {"success": False, "status_code": None, "message": "A GroupMe bot ID is required."}
+        message_text = render_template(str(destination.get("groupme_message_template") or "Now Playing: {artist} - {title}"), metadata)
+        if not message_text.strip() or len(message_text) > 1000:
+            return {"success": False, "status_code": None, "message": "GroupMe message must contain text and be no longer than 1,000 characters."}
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=5.0), follow_redirects=False) as client:
+                response = await client.post(
+                    "https://api.groupme.com/v3/bots/post",
+                    json={"bot_id": bot_id, "text": message_text},
+                )
+            if response.status_code == 202:
+                return {"success": True, "status_code": response.status_code, "message": "GroupMe accepted the now-playing message."}
+            return {"success": False, "status_code": response.status_code, "message": "GroupMe did not accept the message. Verify the bot ID and try again."}
+        except (httpx.HTTPError, asyncio.TimeoutError):
+            return {"success": False, "status_code": None, "message": "GroupMe Bot API request failed or timed out. Check the bot ID and network connection."}
     if transport == "telegram":
         if profile_id != "telegram_chat_message":
             return {"success": False, "status_code": None, "message": "Telegram transport is reserved for the Telegram Chat Message output profile."}
