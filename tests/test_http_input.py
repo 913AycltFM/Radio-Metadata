@@ -96,6 +96,42 @@ class HttpInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["album"], "")
         self.assertEqual(result["art"], "")
 
+
+    async def test_live365_current_track_mapping(self):
+        response = FakeResponse({
+            "mount-id": "a70687",
+            "name": "TEXRED MUSIC",
+            "current-track": {
+                "title": "Christmas '87",
+                "artist": "Brandon Hixson",
+                "art": "https://example.com/cover.jpg",
+                "duration": 251.3,
+                "status": "playing",
+            },
+            "last-played": [],
+        })
+        source = {
+            "id": "live365-source", "name": "TEXRED MUSIC",
+            "base_url": "https://api.live365.com/station/a70687",
+            "input_config": json.dumps({
+                "response_format": "json",
+                "field_mapping": {
+                    "title": "current-track.title",
+                    "artist": "current-track.artist",
+                    "art": "current-track.art",
+                    "duration": "current-track.duration",
+                    "album": "",
+                },
+            }),
+        }
+        result = await read_http_input(FakeClient(response), source, record_history=False)
+        self.assertTrue(result["online"])
+        self.assertEqual(result["title"], "Christmas '87")
+        self.assertEqual(result["artist"], "Brandon Hixson")
+        self.assertEqual(result["art"], "https://example.com/cover.jpg")
+        self.assertEqual(result["duration"], 251)
+        self.assertEqual(result["album"], "")
+
     async def test_missing_nested_title_reports_available_json_keys(self):
         response = FakeResponse({"id": "a70687", "name": "Example Station", "stream-url": "https://example.invalid/live"})
         source = {
