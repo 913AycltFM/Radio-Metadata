@@ -964,6 +964,65 @@ async def deliver_getmeradio(destination: dict[str, Any], metadata: dict[str, An
         return {"success": False, "status_code": None, "message": "GetMeRadio request failed due to a network or HTTP transport error."}
 
 
+async def deliver_google_analytics_4(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    """Send an explicitly labelled song-change event to GA4 Measurement Protocol."""
+    measurement_id = str(destination.get("ga4_measurement_id") or "").strip()
+    api_secret = str(destination.get("ga4_api_secret") or "").strip()
+    client_id = str(destination.get("ga4_client_id") or "").strip()
+    artist = str(metadata.get("artist") or "").strip()
+    title = str(metadata.get("title") or "").strip()
+    if not all((measurement_id, api_secret, client_id)):
+        return {"success": False, "status_code": None, "message": "GA4 Measurement ID, API secret, and configured client ID are required."}
+    if not artist or not title:
+        return {"success": False, "status_code": None, "message": "GA4 song-change event requires artist and title; no request was sent."}
+    body = {"client_id": client_id, "events": [{"name": "radio_song_change", "params": {
+        "artist": artist, "track_title": title, "album": str(metadata.get("album") or ""),
+        "station": str(metadata.get("station") or metadata.get("name") or ""),
+        "engagement_time_msec": 1,
+    }}]}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
+            response = await client.post("https://www.google-analytics.com/mp/collect",
+                params={"measurement_id": measurement_id, "api_secret": api_secret}, json=body)
+        if response.is_success:
+            return {"success": True, "status_code": response.status_code,
+                "message": "GA4 accepted the Measurement Protocol request. This is a song-change event, not a listener or stream measurement; HTTP success does not confirm GA4 processing."}
+        return {"success": False, "status_code": response.status_code, "message": f"GA4 Measurement Protocol returned HTTP {response.status_code}."}
+    except httpx.HTTPError:
+        return {"success": False, "status_code": None, "message": "GA4 request failed due to a network or HTTP transport error."}
+
+
+async def deliver_matomo_analytics(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    """Send a song-change event to a user-configured Matomo HTTPS instance."""
+    base_url = str(destination.get("matomo_url") or "").strip().rstrip("/")
+    site_id = str(destination.get("matomo_site_id") or "").strip()
+    visitor_id = str(destination.get("matomo_visitor_id") or "").strip()
+    token_auth = str(destination.get("matomo_token_auth") or "").strip()
+    artist = str(metadata.get("artist") or "").strip()
+    title = str(metadata.get("title") or "").strip()
+    if not all((base_url, site_id, visitor_id)):
+        return {"success": False, "status_code": None, "message": "Matomo HTTPS URL, Site ID, and configured visitor ID are required."}
+    parsed = urlsplit(base_url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in {"", "/"}:
+        return {"success": False, "status_code": None, "message": "Matomo requires an HTTPS site origin only, without credentials, paths, query parameters, or fragments."}
+    if not artist or not title:
+        return {"success": False, "status_code": None, "message": "Matomo song-change event requires artist and title; no request was sent."}
+    params = {"idsite": site_id, "rec": "1", "apiv": "1", "rand": str(int(datetime.now(timezone.utc).timestamp() * 1000)),
+        "cid": visitor_id, "e_c": "Radio Metadata", "e_a": "Song Change", "e_n": f"{artist} - {title}",
+        "url": "https://radio-metadata.invalid/song-change", "send_image": "0"}
+    if token_auth:
+        params["token_auth"] = token_auth
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
+            response = await client.get(base_url + "/matomo.php", params=params)
+        if response.is_success:
+            return {"success": True, "status_code": response.status_code,
+                "message": "Matomo accepted the tracking request. This is a song-change event, not a listener or stream measurement."}
+        return {"success": False, "status_code": response.status_code, "message": f"Matomo tracking request returned HTTP {response.status_code}."}
+    except httpx.HTTPError:
+        return {"success": False, "status_code": None, "message": "Matomo request failed due to a network or HTTP transport error."}
+
+
 OUTPUT_ADAPTERS = OutputAdapterRegistry()
 for _profile_id, _handler in (
     ("tunein_radio", deliver_tunein_radio),
@@ -972,6 +1031,8 @@ for _profile_id, _handler in (
     ("radiode", deliver_radiode),
     ("radioreg_net", deliver_radioreg_net),
     ("getmeradio", deliver_getmeradio),
+    ("google_analytics_4", deliver_google_analytics_4),
+    ("matomo_analytics", deliver_matomo_analytics),
     ("spinitron", deliver_spinitron),
     ("tundracast", deliver_tundracast),
     ("radioplayer", deliver_radioplayer),
