@@ -7472,6 +7472,10 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="RadioReg.net requires the stream ID and organization API token.")
     if item.output_type == "getmeradio" and (not item.getmeradio_station_id.strip() or not item.getmeradio_token.strip()):
         raise HTTPException(status_code=422, detail="GetMeRadio requires the station ID and API token.")
+    if item.output_type == "google_analytics_4" and not item.ga4_api_secret.strip():
+        raise HTTPException(status_code=422, detail="A GA4 Measurement Protocol API secret is required.")
+    if item.output_type == "google_analytics_4" and not item.ga4_api_secret.strip():
+        raise HTTPException(status_code=422, detail="A GA4 Measurement Protocol API secret is required.")
     if item.output_type == "send_email" and item.smtp_username.strip() and not item.smtp_password:
         raise HTTPException(status_code=422, detail="An SMTP password is required when SMTP authentication is enabled.")
     if item.output_type == "send_email" and not item.smtp_username.strip() and item.smtp_password:
@@ -7499,6 +7503,10 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
     saved.pop("server_password", None)
     saved["pathfinder_password_configured"] = bool(payload.get("server_password"))
     saved.pop("cadence_client_secret", None)
+    saved.pop("ga4_api_secret", None)
+    saved["ga4_api_secret_configured"] = bool(payload.get("ga4_api_secret"))
+    saved.pop("matomo_token_auth", None)
+    saved["matomo_token_auth_configured"] = bool(payload.get("matomo_token_auth"))
     saved.pop("smtp_password", None)
     saved["smtp_password_configured"] = bool(payload.get("smtp_password"))
     saved.pop("telegram_bot_token", None)
@@ -7582,6 +7590,12 @@ async def update_output(output_id: str, item: OutputCreate) -> dict[str, Any]:
         payload["getmeradio_token"] = payload.get("getmeradio_token") or existing.get("getmeradio_token", "")
         if not item.getmeradio_station_id.strip() or not payload["getmeradio_token"]:
             raise HTTPException(status_code=422, detail="GetMeRadio requires the station ID and API token.")
+    if item.output_type == "google_analytics_4":
+        payload["ga4_api_secret"] = payload.get("ga4_api_secret") or existing.get("ga4_api_secret", "")
+        if not payload["ga4_api_secret"]:
+            raise HTTPException(status_code=422, detail="A GA4 Measurement Protocol API secret is required.")
+    if item.output_type == "matomo_analytics":
+        payload["matomo_token_auth"] = payload.get("matomo_token_auth") or existing.get("matomo_token_auth", "")
     if item.output_type == "telegram_chat_message":
         payload["telegram_bot_token"] = payload.get("telegram_bot_token") or existing.get("telegram_bot_token", "")
         if not payload["telegram_bot_token"]:
