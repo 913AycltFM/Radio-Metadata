@@ -1175,28 +1175,66 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
     body_template = destination.get("payload_template") or DEFAULT_TEMPLATE
     content_type = destination.get("content_type") or "application/json"
     if destination.get("output_type") == "discord_webhook":
-        artist = str(metadata.get("artist") or "").strip()
-        title = str(metadata.get("title") or "").strip()
-        artwork = str(metadata.get("artwork_url") or metadata.get("art") or "").strip()
         station_data = metadata.get("station") if isinstance(metadata.get("station"), dict) else {}
-        station = str(station_data.get("name") or metadata.get("station_name") or metadata.get("station") or metadata.get("name") or "91.3 Ayclt FM").strip()
         live_data = metadata.get("live") if isinstance(metadata.get("live"), dict) else {}
+        now_playing_data = metadata.get("now_playing") if isinstance(metadata.get("now_playing"), dict) else {}
+        song_data = now_playing_data.get("song") if isinstance(now_playing_data.get("song"), dict) else {}
+        station_name = str(station_data.get("name") or metadata.get("station_name") or (metadata.get("station") if isinstance(metadata.get("station"), str) else "") or metadata.get("name") or "91.3 Ayclt FM").strip()
+        artist = str(metadata.get("artist") or song_data.get("artist") or "").strip()
+        title = str(metadata.get("title") or song_data.get("title") or "").strip()
+        artwork = str(metadata.get("artwork_url") or metadata.get("art") or song_data.get("art") or "").strip()
         streamer = str(live_data.get("streamer_name") or metadata.get("streamer_name") or metadata.get("dj") or "").strip()
-        footer = str(metadata.get("station_slogan") or metadata.get("slogan") or "La Marque Texas #1 Hit Music Station").strip()
-        embed = {
-            "title": title[:256] or "Now Playing",
-            "description": artist[:4096],
-            "color": 0xE2E2E2,
-            "footer": {"text": footer[:2048]},
-        }
+        context = dict(metadata)
+        context["station"] = {**station_data, "name": station_name}
+        context["live"] = {**live_data, "streamer_name": streamer}
+        context["now_playing"] = {**now_playing_data, "song": {**song_data, "artist": artist, "title": title, "art": artwork}}
+        def render_discord_template(template: str) -> str:
+            def replace(match: re.Match[str]) -> str:
+                value: Any = context
+                for part in match.group(1).strip().split("."):
+                    if isinstance(value, dict):
+                        value = value.get(part, "")
+                    else:
+                        value = ""
+                        break
+                return "" if value is None else str(value)
+            return re.sub(r"\\{\\{\\s*([A-Za-z0-9_.]+)\\s*\\}\\}", replace, str(template or ""))
+        content_template = destination.get("discord_message_template") or "Now playing on {{ station.name }}:"
+        title_template = destination.get("discord_title_template") or "{{ now_playing.song.title }}"
+        description_template = destination.get("discord_description_template") or "{{ now_playing.song.artist }}"
+        author_template = destination.get("discord_author_template") or "{{ live.streamer_name }}"
+        thumbnail_template = destination.get("discord_thumbnail_template") or "{{ now_playing.song.art }}"
+        embed = {}
+        embed_title = render_discord_template(title_template).strip()
+        embed_description = render_discord_template(description_template).strip()
+        embed_url = render_discord_template(destination.get("discord_url_template") or "").strip()
+        author = render_discord_template(author_template).strip()
+        thumbnail = render_discord_template(thumbnail_template).strip()
+        footer = str(destination.get("discord_footer_text") or "La Marque Texas #1 Hit Music Station").strip()
+        color_text = str(destination.get("discord_embed_color") or "#e2e2e2").strip()
+        if embed_title:
+            embed["title"] = embed_title[:256]
+        if embed_description:
+            embed["description"] = embed_description[:4096]
+        if embed_url:
+            if not embed_url.startswith(("https://", "http://")):
+                return {"success": False, "status_code": None, "message": "Discord embed URL must render to an absolute HTTP or HTTPS URL."}
+            embed["url"] = embed_url[:2048]
+        if author:
+            embed["author"] = {"name": author[:256]}
+        if thumbnail.startswith(("https://", "http://")):
+            embed["thumbnail"] = {"url": thumbnail[:2048]}
+        if footer:
+            embed["footer"] = {"text": footer[:2048]}
+        try:
+            embed["color"] = int(color_text.lstrip("#"), 16)
+        except ValueError:
+            return {"success": False, "status_code": None, "message": "Discord embed color must be a six-digit hexadecimal color such as #e2e2e2."}
         if destination.get("discord_include_timestamp", True):
             embed["timestamp"] = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-        if streamer:
-            embed["author"] = {"name": streamer[:256]}
-        if artwork.startswith(("https://", "http://")):
-            embed["thumbnail"] = {"url": artwork[:2048]}
+        content = render_discord_template(content_template).strip()
         body = json.dumps({
-            "content": f"Now playing on {station}:",
+            "content": content[:2000],
             "embeds": [embed],
             "allowed_mentions": {"parse": []},
         }, ensure_ascii=False)
