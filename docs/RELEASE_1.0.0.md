@@ -18,9 +18,23 @@ The target is a genuinely usable **1.0.0 stable release**, not a feature-list or
 - Release verification: `1.0.0-rc.N`
 - Stable: `1.0.0`, only after all mandatory gates pass.
 
-The current application version is **1.0.0-alpha.2**. Do not bump to beta or stable simply because a roadmap feature has been added. A beta requires feature completeness for the agreed 1.0.0 scope; an RC requires the full release candidate test matrix to pass.
+The current application version is **1.0.0-alpha.4**. Do not bump to beta or stable simply because a roadmap feature has been added. A beta requires feature completeness for the agreed 1.0.0 scope; an RC requires the full release candidate test matrix to pass.
 
 Semantic versioning defines the public API and compatibility expectations after 1.0.0: https://semver.org/spec/v2.0.0.html.
+
+## Alpha.4 development focus
+
+`1.0.0-alpha.4` concentrates on dashboard and input/output reliability before expanding the connector catalogue.
+
+- [ ] Verify configuration create, edit, reload, and delete flows across Inputs and Outputs.
+- [ ] Verify per-destination output push intervals (1–300 seconds), including independent intervals for separate destinations.
+- [ ] Verify automatic output flushing, cooldown handling, and delivery-log success/failure records.
+- [ ] Verify Discord embed fields, website URL, and optional timestamp survive save/reload and are used in webhook delivery.
+- [ ] Audit dashboard navigation, route consistency, and actionable validation errors.
+- [ ] Add regression tests for persistence, API validation, and automatic output dispatch; keep RDS Outputs isolated from general Output Systems.
+- [ ] Run the full CI suite and review the installer/updater compatibility without deploying to a production server.
+
+
 
 ## Non-negotiable product requirements
 
