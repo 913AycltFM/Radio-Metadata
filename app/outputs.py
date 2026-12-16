@@ -1191,6 +1191,7 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
             timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         embed = {
             "title": title[:256] or "Now Playing",
+            "url": str(metadata.get("link") or metadata.get("song_url") or "https://www.913aycltfm.com/")[:2048],
             "description": artist[:4096] or (album[:4096] if album else ""),
             "color": 5793266,
             "footer": {"text": footer[:2048]},
