@@ -1033,8 +1033,10 @@ class OutputCreate(BaseModel):
     bluesky_message_template: str = Field(default="Now Playing: {artist} - {title}", max_length=300)
     radiode_broadcast: str = Field(default="", max_length=120)
     radiode_api_key: str = Field(default="", max_length=2048)
-    radioreg_stream_id: str = Field(default="", max_length=120)
+    radioreg_webhook_url: str = Field(default="", max_length=2048)
     radioreg_org_token: str = Field(default="", max_length=2048)
+    radioreg_send_cover_art: bool = True
+    radioreg_stream_id: str = Field(default="", max_length=120)
     getmeradio_station_id: str = Field(default="", max_length=20)
     getmeradio_token: str = Field(default="", max_length=2048)
     ga4_measurement_id: str = Field(default="", max_length=40)
@@ -1135,8 +1137,10 @@ class OutputCreate(BaseModel):
                 raise ValueError("Matomo Visitor ID must be exactly 16 hexadecimal characters.")
         if self.output_type == "radiode" and self.radiode_broadcast.strip() and not re.fullmatch(r"[A-Za-z0-9-]{1,120}", self.radiode_broadcast.strip()):
             raise ValueError("Enter the Radio.de broadcast subdomain only.")
-        if self.output_type == "radioreg_net" and self.radioreg_stream_id.strip() and not re.fullmatch(r"[A-Za-z0-9-]{1,120}", self.radioreg_stream_id.strip()):
-            raise ValueError("Enter the RadioReg stream UUID or ID.")
+        if self.output_type == "radioreg_net":
+            parsed_radioreg = urlsplit(self.radioreg_webhook_url.strip())
+            if parsed_radioreg.scheme not in {"http", "https"} or not parsed_radioreg.hostname or parsed_radioreg.username or parsed_radioreg.password or parsed_radioreg.query or parsed_radioreg.fragment:
+                raise ValueError("Enter the complete RadioReg webhook URL supplied in the RadioReg station settings.")
         if self.output_type == "getmeradio" and self.getmeradio_station_id.strip() and not re.fullmatch(r"[0-9]{3,5}", self.getmeradio_station_id.strip()):
             raise ValueError("GetMeRadio station ID must be a 3–5 digit number.")
         if self.output_type == "tunein_radio":
@@ -1305,8 +1309,10 @@ def output_payload(item: OutputCreate, output_id: str | None = None) -> dict[str
         "bluesky_message_template": item.bluesky_message_template,
         "radiode_broadcast": item.radiode_broadcast.strip(),
         "radiode_api_key": item.radiode_api_key,
-        "radioreg_stream_id": item.radioreg_stream_id.strip(),
+        "radioreg_webhook_url": item.radioreg_webhook_url.strip(),
         "radioreg_org_token": item.radioreg_org_token,
+        "radioreg_send_cover_art": item.radioreg_send_cover_art,
+        "radioreg_stream_id": item.radioreg_stream_id.strip(),
         "getmeradio_station_id": item.getmeradio_station_id.strip(),
         "getmeradio_token": item.getmeradio_token,
         "ga4_measurement_id": item.ga4_measurement_id.strip(), "ga4_api_secret": item.ga4_api_secret,
@@ -7487,8 +7493,8 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
             raise HTTPException(status_code=422, detail="A Bluesky app password is required.")
     if item.output_type == "radiode" and (not item.radiode_broadcast.strip() or not item.radiode_api_key.strip()):
         raise HTTPException(status_code=422, detail="Radio.de requires the broadcast subdomain and API key issued by Radio.de.")
-    if item.output_type == "radioreg_net" and (not item.radioreg_stream_id.strip() or not item.radioreg_org_token.strip()):
-        raise HTTPException(status_code=422, detail="RadioReg.net requires the stream ID and organization API token.")
+    if item.output_type == "radioreg_net" and (not item.radioreg_webhook_url.strip() or not item.radioreg_org_token.strip()):
+        raise HTTPException(status_code=422, detail="RadioReg.net requires the webhook URL and organization API key.")
     if item.output_type == "getmeradio" and (not item.getmeradio_station_id.strip() or not item.getmeradio_token.strip()):
         raise HTTPException(status_code=422, detail="GetMeRadio requires the station ID and API token.")
     if item.output_type == "google_analytics_4" and not item.ga4_api_secret.strip():
@@ -7581,6 +7587,10 @@ async def update_output(output_id: str, item: OutputCreate) -> dict[str, Any]:
         payload["ftp_password"] = payload.get("ftp_password") or existing.get("ftp_password", "")
         if not payload["ftp_password"]:
             raise HTTPException(status_code=422, detail="An FTP password is required.")
+    if item.output_type == "radioreg_net":
+        payload["radioreg_org_token"] = payload.get("radioreg_org_token") or existing.get("radioreg_org_token", "")
+        if not payload["radioreg_org_token"]:
+            raise HTTPException(status_code=422, detail="A RadioReg organization API key is required.")
     if item.output_type == "groupme_chat_message":
         payload["groupme_bot_id"] = payload.get("groupme_bot_id") or existing.get("groupme_bot_id", "")
         if not payload["groupme_bot_id"]:
