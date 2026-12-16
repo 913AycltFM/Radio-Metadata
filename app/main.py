@@ -1061,6 +1061,14 @@ class OutputCreate(BaseModel):
     content_type: Literal["application/json", "text/plain", "application/x-www-form-urlencoded", "application/xml", "text/xml", "text/html"] = "application/json"
     payload_template: str = Field(default=DEFAULT_TEMPLATE, max_length=20000)
     discord_include_timestamp: bool = True
+    discord_message_template: str = Field(default="Now playing on {{ station.name }}:", max_length=2000)
+    discord_title_template: str = Field(default="{{ now_playing.song.title }}", max_length=256)
+    discord_description_template: str = Field(default="{{ now_playing.song.artist }}", max_length=4096)
+    discord_url_template: str = Field(default="", max_length=2048)
+    discord_author_template: str = Field(default="{{ live.streamer_name }}", max_length=256)
+    discord_thumbnail_template: str = Field(default="{{ now_playing.song.art }}", max_length=2048)
+    discord_footer_text: str = Field(default="La Marque Texas #1 Hit Music Station", max_length=2048)
+    discord_embed_color: str = Field(default="#e2e2e2", pattern=r"^#[0-9A-Fa-f]{6}$")
     enabled: bool = True
     push_interval_seconds: int = Field(default=1, ge=1, le=300)
     station_id: str = Field(default="*", min_length=1, max_length=120)
