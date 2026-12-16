@@ -975,7 +975,7 @@ class OutputCreate(BaseModel):
         return value
 
     output_type: str = Field(default="custom_http", min_length=2, max_length=80, pattern=r"^[a-z0-9][a-z0-9_]*$")
-    transport: Literal["http", "tcp", "udp", "icecast", "shoutcast", "file", "ftp", "nprcadence", "smtp"] = "http"
+    transport: Literal["http", "tcp", "udp", "icecast", "shoutcast", "file", "ftp", "nprcadence", "smtp", "telegram"] = "http"
     method: Literal["GET", "POST"] = "POST"
     url: str = Field(default="", max_length=2048)
     server_url: str = Field(default="", max_length=2048)
@@ -1013,6 +1013,11 @@ class OutputCreate(BaseModel):
     smtp_port: int = Field(default=587, ge=1, le=65535)
     smtp_username: str = Field(default="", max_length=300)
     smtp_password: str = Field(default="", max_length=2048)
+    telegram_bot_token: str = Field(default="", max_length=2048)
+    telegram_chat_id: str = Field(default="", max_length=256)
+    telegram_parse_mode: Literal["none", "Markdown", "MarkdownV2", "HTML"] = "none"
+    telegram_disable_notification: bool = False
+    telegram_message_template: str = Field(default="Now Playing: {artist} - {title}", max_length=4096)
     smtp_from: str = Field(default="", max_length=320)
     smtp_to: str = Field(default="", max_length=2000)
     smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
@@ -1045,6 +1050,11 @@ class OutputCreate(BaseModel):
                 raise ValueError("Enter valid sender and recipient e-mail addresses.")
             if self.smtp_security == "ssl" and self.smtp_port == 587:
                 raise ValueError("SMTP over SSL normally uses port 465; use port 465 or select STARTTLS.")
+        if self.output_type == "telegram_chat_message":
+            if self.transport != "telegram":
+                raise ValueError("Telegram Chat Message requires the Telegram Bot API transport.")
+            if not self.telegram_bot_token.strip() or not self.telegram_chat_id.strip():
+                raise ValueError("Telegram Chat Message requires a bot token and destination chat ID.")
         if self.output_type == "tunein_radio":
             if self.transport != "http":
                 raise ValueError("TuneIn Radio requires the HTTP transport.")
@@ -1194,6 +1204,11 @@ def output_payload(item: OutputCreate, output_id: str | None = None) -> dict[str
         "smtp_security": item.smtp_security,
         "email_subject_template": item.email_subject_template,
         "email_body_template": item.email_body_template,
+        "telegram_bot_token": item.telegram_bot_token,
+        "telegram_chat_id": item.telegram_chat_id.strip(),
+        "telegram_parse_mode": item.telegram_parse_mode,
+        "telegram_disable_notification": item.telegram_disable_notification,
+        "telegram_message_template": item.telegram_message_template,
         "port": item.port, "append_newline": item.append_newline,
         "server_username": item.server_username.strip(), "server_password": item.server_password,
         "pathfinder_slot": item.pathfinder_slot.strip(), "pathfinder_tls": item.pathfinder_tls,
@@ -7246,6 +7261,8 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="A streaming-server password is required.")
     if item.transport == "ftp" and not item.ftp_password:
         raise HTTPException(status_code=422, detail="An FTP password is required.")
+    if item.output_type == "telegram_chat_message" and not item.telegram_bot_token.strip():
+        raise HTTPException(status_code=422, detail="A Telegram Bot API token is required.")
     if item.output_type == "send_email" and item.smtp_username.strip() and not item.smtp_password:
         raise HTTPException(status_code=422, detail="An SMTP password is required when SMTP authentication is enabled.")
     if item.output_type == "send_email" and not item.smtp_username.strip() and item.smtp_password:
@@ -7275,6 +7292,10 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
     saved.pop("cadence_client_secret", None)
     saved.pop("smtp_password", None)
     saved["smtp_password_configured"] = bool(payload.get("smtp_password"))
+    saved.pop("telegram_bot_token", None)
+    saved["telegram_bot_token_configured"] = bool(payload.get("telegram_bot_token"))
+    saved.pop("telegram_bot_token", None)
+    saved["telegram_bot_token_configured"] = bool(payload.get("telegram_bot_token"))
     saved.pop("ftp_password", None)
     saved["ftp_password_configured"] = bool(payload.get("ftp_password"))
     saved.pop("wordpress_station_key", None)
@@ -7308,6 +7329,10 @@ async def update_output(output_id: str, item: OutputCreate) -> dict[str, Any]:
         payload["ftp_password"] = payload.get("ftp_password") or existing.get("ftp_password", "")
         if not payload["ftp_password"]:
             raise HTTPException(status_code=422, detail="An FTP password is required.")
+    if item.output_type == "telegram_chat_message":
+        payload["telegram_bot_token"] = payload.get("telegram_bot_token") or existing.get("telegram_bot_token", "")
+        if not payload["telegram_bot_token"]:
+            raise HTTPException(status_code=422, detail="A Telegram Bot API token is required.")
     if item.output_type == "send_email":
         payload["smtp_password"] = payload.get("smtp_password") or existing.get("smtp_password", "")
         if payload.get("smtp_username") and not payload["smtp_password"]:
