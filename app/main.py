@@ -1040,6 +1040,15 @@ class OutputCreate(BaseModel):
     payload_template: str = Field(default=DEFAULT_TEMPLATE, max_length=20000)
     enabled: bool = True
     push_interval_seconds: int = Field(default=1, ge=1, le=300)
+    station_id: str = Field(default="*", min_length=1, max_length=120)
+
+    @field_validator("station_id")
+    @classmethod
+    def validate_output_station_id(cls, value: str) -> str:
+        value = value.strip()
+        if value != "*" and not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", value):
+            raise ValueError("Select a valid station assignment.")
+        return value
 
     @model_validator(mode="after")
     def validate_destination(self) -> "OutputCreate":
@@ -1227,6 +1236,7 @@ def output_payload(item: OutputCreate, output_id: str | None = None) -> dict[str
         "mount": item.mount.strip(), "stream_id": item.stream_id,
         "content_type": item.content_type, "payload_template": item.payload_template,
         "push_interval_seconds": item.push_interval_seconds,
+        "station_id": item.station_id,
         "enabled": item.enabled,
     }
 
@@ -1348,7 +1358,10 @@ async def dispatch_metadata(metadata: dict[str, Any]) -> None:
     if applied_rules:
         metadata["applied_rule_ids"] = applied_rules
     await dispatch_rds_metadata(metadata)
-    destinations = [item for item in list_outputs(include_secrets=True) if item["enabled"]]
+    destinations = [
+        item for item in list_outputs(include_secrets=True)
+        if item["enabled"] and str(item.get("station_id") or "*") in {"*", station_key}
+    ]
     if not destinations:
         return
     # Retain the newest metadata for each destination during its own cooldown.
