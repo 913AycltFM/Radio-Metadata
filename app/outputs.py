@@ -1180,7 +1180,8 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
         artwork = str(metadata.get("artwork_url") or metadata.get("art") or "").strip()
         station_data = metadata.get("station") if isinstance(metadata.get("station"), dict) else {}
         station = str(station_data.get("name") or metadata.get("station_name") or metadata.get("station") or metadata.get("name") or "91.3 Ayclt FM").strip()
-        streamer = str(metadata.get("streamer_name") or metadata.get("dj") or "").strip()
+        live_data = metadata.get("live") if isinstance(metadata.get("live"), dict) else {}
+        streamer = str(live_data.get("streamer_name") or metadata.get("streamer_name") or metadata.get("dj") or "").strip()
         footer = str(metadata.get("station_slogan") or metadata.get("slogan") or "La Marque Texas #1 Hit Music Station").strip()
         embed = {
             "title": title[:256] or "Now Playing",
