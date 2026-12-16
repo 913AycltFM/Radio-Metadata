@@ -43,6 +43,8 @@ _GENERAL_PROFILES = (
     ("send_email", "Send E-mail", "smtp", "implemented"),
     ("telegram_chat_message", "Telegram Chat Message", "telegram", "implemented"),
     ("groupme_chat_message", "GroupMe Chat Message", "groupme", "implemented"),
+    ("mastodon_post", "Mastodon Post", "http", "implemented"),
+    ("bluesky_post", "Bluesky Post", "http", "implemented"),
     ("http_get_post", "HTTP GET & POST Endpoints", "http", "generic"),
     ("icecast", "Icecast", "icecast", "generic"),
     ("iono_fm", "Iono.fm", "http", "implemented"),
