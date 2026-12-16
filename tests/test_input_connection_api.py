@@ -24,6 +24,46 @@ class InputConnectionTestApiTests(unittest.TestCase):
             "poll_interval_seconds": 15,
         }
 
+    def test_live365_http_profile_can_be_saved_without_connection_test(self):
+        payload = {
+            "name": "TexRedMusic.com",
+            "input_type": "live365",
+            "vendor_profile": "live365",
+            "vendor_transport": "http",
+            "base_url": "https://api.live365.com/station/a70687",
+            "response_format": "json",
+            "auth_type": "none",
+            "custom_headers": {},
+            "field_mapping": {
+                "artist": "artist",
+                "title": "title",
+                "album": "album",
+                "art": "artwork_url",
+                "duration": "duration",
+            },
+            "poll_interval_seconds": 1,
+            "enabled": True,
+        }
+        with patch.object(main, "list_inputs", return_value=[]), \\
+             patch.object(main, "save_input", side_effect=lambda value: value) as save:
+            response = self.client.post("/api/inputs", json=payload)
+
+        self.assertEqual(response.status_code, 201, response.text)
+        saved = save.call_args.args[0]
+        self.assertEqual(saved["input_type"], "live365")
+        self.assertEqual(saved["base_url"], "https://api.live365.com/station/a70687")
+        config = __import__("json").loads(saved["input_config"])
+        self.assertEqual(config["vendor_transport"], "http")
+        self.assertEqual(config["vendor_profile"], "live365")
+        self.assertEqual(config["response_format"], "json")
+
+    def test_input_form_save_button_calls_save_handler_directly(self):
+        source = Path("static/app.js").read_text(encoding="utf-8")
+        self.assertIn('id="save-input-button"', source)
+        self.assertIn('saveButton.onclick=async()=>{', source)
+        self.assertIn('await saveInput({preventDefault(){},target:form})', source)
+        self.assertIn('form.elements.vendor_http_url.required=vendor&&vendorTransport==="http"', source)
+
     def test_editing_push_inputs_preserves_existing_token_hash(self):
         token_types = ("webhook", "radioboss", "mairlist", "megaseg", "nextkast", "zenon")
         for input_type in token_types:
