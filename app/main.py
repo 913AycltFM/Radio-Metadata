@@ -1580,10 +1580,12 @@ def _validated_field_mapping(
         raise ValueError(f"{vendor} field mapping must be a JSON object.")
     if "title" not in mapping or not isinstance(mapping["title"], str) or not mapping["title"].strip():
         raise ValueError(f"{vendor} field mapping must include a non-empty title path.")
-    if any(not isinstance(field, str) or not field.strip() or not isinstance(path, str) or not path.strip()
+    if any(not isinstance(field, str) or not field.strip() or not isinstance(path, str)
            for field, path in mapping.items()):
-        raise ValueError(f"{vendor} field mapping names and paths must be non-empty strings.")
-    return mapping
+        raise ValueError(f"{vendor} field mapping names must be non-empty and paths must be strings.")
+    # Blank optional paths mean "do not map this field". Keep the required
+    # title path strict, but let users clear optional fields in the dashboard.
+    return {field: path.strip() for field, path in mapping.items() if path.strip()}
 
 
 def _validated_xml_field_mapping(
@@ -1670,7 +1672,15 @@ async def read_http_input(client: httpx.AsyncClient, source: dict[str, Any], *, 
             values = {key: _read_json_path(data, path) for key, path in mapping.items()}
         title = str(values.get("title") or "").strip()
         if not title:
-            raise ValueError("Mapped Title field is empty or missing.")
+            title_path = mapping.get("title", "")
+            if response_format == "json":
+                available = sorted(data.keys())[:12] if isinstance(data, dict) else []
+                detail = f" JSON response root keys: {', '.join(available) or '(none or response is not an object)'}."
+            else:
+                detail = " Check the configured XML element path against the returned document."
+            raise ValueError(
+                f"Mapped Title field is empty or missing at path '{title_path}'.{detail}"
+            )
         result.update({"online": True, "title": title, "artist": str(values.get("artist") or ""), "album": str(values.get("album") or ""), "art": str(values.get("art") or ""), "duration": _playoutone_duration(values.get("duration")), "dj": values.get("dj"), "listeners": _coerce_optional_int(values.get("listeners")), "next_title": str(values.get("next_title") or ""), "received_at": datetime.now(timezone.utc).isoformat()})
         if record_history:
             result["metadata_changed"] = record_now_playing(result, result["received_at"])
