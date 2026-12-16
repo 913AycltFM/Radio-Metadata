@@ -176,8 +176,8 @@ class AnalyticsOutputTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self, **kwargs): pass
             async def __aenter__(self): return self
             async def __aexit__(self, *args): return False
-            async def get(self, url, **kwargs):
-                self.url, self.params = url, kwargs["params"]
+            async def post(self, url, **kwargs):
+                self.url, self.params = url, kwargs["data"]
                 return Response()
         client = Client()
         with patch("app.outputs.httpx.AsyncClient", return_value=client):
