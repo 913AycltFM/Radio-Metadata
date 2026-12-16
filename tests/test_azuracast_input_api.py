@@ -49,6 +49,24 @@ class AzuraCastResponseShapeTests(unittest.TestCase):
         self.assertFalse(result["online"])
         self.assertIn("exceeds 1 MiB", result["error"])
 
+    def test_requests_uncompressed_response_to_avoid_proxy_gzip_mismatch(self):
+        observed = {}
+
+        def handler(request):
+            observed["accept_encoding"] = request.headers.get("accept-encoding")
+            return httpx.Response(200, json={
+                "is_online": True,
+                "now_playing": {"song": {"artist": "Test Artist", "title": "Test Track"}},
+            }, request=request)
+
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                return await main.read_station(client, self.source, record_history=False)
+
+        result = asyncio.run(run())
+        self.assertEqual(observed["accept_encoding"], "identity")
+        self.assertTrue(result["online"])
+
     def test_reads_valid_now_playing_response(self):
         result = self.run_reader({
             "is_online": True,
