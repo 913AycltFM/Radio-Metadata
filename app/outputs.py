@@ -1177,30 +1177,22 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
     if destination.get("output_type") == "discord_webhook":
         artist = str(metadata.get("artist") or "").strip()
         title = str(metadata.get("title") or "").strip()
-        album = str(metadata.get("album") or "").strip()
         artwork = str(metadata.get("artwork_url") or metadata.get("art") or "").strip()
-        station = str(metadata.get("station") or metadata.get("station_name") or metadata.get("name") or "91.3 Ayclt FM").strip()
+        station_data = metadata.get("station") if isinstance(metadata.get("station"), dict) else {}
+        station = str(station_data.get("name") or metadata.get("station_name") or metadata.get("station") or metadata.get("name") or "91.3 Ayclt FM").strip()
+        streamer = str(metadata.get("streamer_name") or metadata.get("dj") or "").strip()
         footer = str(metadata.get("station_slogan") or metadata.get("slogan") or "La Marque Texas #1 Hit Music Station").strip()
-        played_value = metadata.get("played_at") or metadata.get("received_at")
-        try:
-            played_at = datetime.fromisoformat(str(played_value).replace("Z", "+00:00")) if played_value else datetime.now(timezone.utc)
-            if played_at.tzinfo is None:
-                played_at = played_at.replace(tzinfo=timezone.utc)
-            timestamp = played_at.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-        except (TypeError, ValueError):
-            timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         embed = {
             "title": title[:256] or "Now Playing",
-            "url": str(metadata.get("link") or metadata.get("song_url") or "https://www.913aycltfm.com/")[:2048],
-            "description": artist[:4096] or (album[:4096] if album else ""),
-            "color": 5793266,
+            "description": artist[:4096],
+            "color": 0xE2E2E2,
             "footer": {"text": footer[:2048]},
-            "timestamp": timestamp,
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         }
+        if streamer:
+            embed["author"] = {"name": streamer[:256]}
         if artwork.startswith(("https://", "http://")):
             embed["thumbnail"] = {"url": artwork[:2048]}
-        if album:
-            embed["fields"] = [{"name": "Album", "value": album[:1024], "inline": True}]
         body = json.dumps({
             "content": f"Now playing on {station}:",
             "embeds": [embed],
