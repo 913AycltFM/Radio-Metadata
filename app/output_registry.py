@@ -38,6 +38,7 @@ _GENERAL_PROFILES = (
     ("dts_autostage", "DTS AutoStage", "http", "planned"),
     ("fraunhofer_dab_drm", "Fraunhofer DAB/DRM ContentServer", "http", "planned"),
     ("futuri_streaming", "Futuri Streaming", "http", "planned"),
+    ("discord_webhook", "Discord Webhook", "http", "generic"),
     ("generic_webhook", "Generic Web Hook", "http", "generic"),
     ("send_email", "Send E-mail", "smtp", "implemented"),
     ("http_get_post", "HTTP GET & POST Endpoints", "http", "generic"),
