@@ -1187,8 +1187,9 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
             "description": artist[:4096],
             "color": 0xE2E2E2,
             "footer": {"text": footer[:2048]},
-            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         }
+        if destination.get("discord_include_timestamp", True):
+            embed["timestamp"] = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         if streamer:
             embed["author"] = {"name": streamer[:256]}
         if artwork.startswith(("https://", "http://")):
