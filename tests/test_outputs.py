@@ -681,6 +681,20 @@ class OutputCredentialUpdatePreservationTests(unittest.TestCase):
                 "item": OutputCreate(name="Spinitron", output_type="spinitron", transport="http", method="POST"),
             },
             {
+                "id": "mastodon", "field": "mastodon_access_token",
+                "flag": "mastodon_access_token_configured", "secret": "mastodon-private",
+                "existing": {"mastodon_instance_url": "https://mastodon.social"},
+                "item": OutputCreate(name="Mastodon", output_type="mastodon_post", transport="http",
+                    mastodon_instance_url="https://mastodon.social"),
+            },
+            {
+                "id": "bluesky", "field": "bluesky_app_password",
+                "flag": "bluesky_app_password_configured", "secret": "bluesky-private",
+                "existing": {"bluesky_handle": "station.bsky.social", "bluesky_pds_url": "https://bsky.social"},
+                "item": OutputCreate(name="Bluesky", output_type="bluesky_post", transport="http",
+                    bluesky_handle="station.bsky.social"),
+            },
+            {
                 "id": "pathfinder", "field": "server_password",
                 "flag": "pathfinder_password_configured", "secret": "pathfinder-private",
                 "existing": {"host": "192.0.2.10", "port": 9602, "server_username": "metadata", "pathfinder_slot": "NowPlaying"},
