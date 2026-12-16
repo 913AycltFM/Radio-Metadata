@@ -638,4 +638,18 @@ function inputScheduleForm(id=null){
 async function deleteInputSchedule(id){if(!confirm("Delete this input schedule?"))return;try{await api("/api/input-schedules/"+encodeURIComponent(id),{method:"DELETE"});await loadInputSchedules()}catch(e){alert(userError(e))}}
 async function previewInputSchedule(stationId){try{const data=await api("/api/input-schedules/resolve/"+encodeURIComponent(stationId));const r=data.resolution;alert("INPUT SCHEDULE: "+stationId+"\\nSelected input: "+(r.selected_input_id||"None available")+(r.selected_schedule_id?"\\nSchedule: "+r.selected_schedule_id:"")+"\\nCandidates: "+r.candidates.map(x=>x.input_id+" ("+(x.online?"online":"offline")+")").join(", "))}catch(e){alert(userError(e))}}
 
+async function loadApplicationVersion(){
+ const versionLabel=document.getElementById("app-version");
+ if(!versionLabel)return;
+ try{
+  const response=await fetch("/api/health",{headers:{"Accept":"application/json"},cache:"no-store"});
+  if(!response.ok)return;
+  const health=await response.json();
+  if(health.version)versionLabel.textContent="Version "+health.version;
+ }catch(_error){
+  // Keep the HTML fallback version visible if the health endpoint is temporarily unavailable.
+ }
+}
+loadApplicationVersion();
+
 const logoutButton=document.getElementById("logout-button");if(logoutButton)logoutButton.addEventListener("click",async()=>{logoutButton.disabled=true;try{await fetch("/api/auth/logout",{method:"POST"});}finally{location.replace("/login");}});
