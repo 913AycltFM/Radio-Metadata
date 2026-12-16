@@ -3363,8 +3363,18 @@ async def poll_sources(due_only: bool = False) -> list[dict[str, Any]]:
                 ]
                 values = await asyncio.gather(*(read_station(client, item) for item in configured_sources))
             for item, value in zip(sources_to_read, values):
+                if value.get("error"):
+                    logger.warning(
+                        "Input %s (%s) polling failed: %s",
+                        item.get("name") or item["id"], item.get("input_type"), value["error"],
+                    )
                 if value.get("metadata_changed") and value.get("online"):
                     changed_ids.add(value["id"])
+                    logger.info(
+                        "Input %s detected a track change: %s - %s",
+                        item.get("name") or item["id"], value.get("artist") or "Unknown artist",
+                        value.get("title") or "Unknown title",
+                    )
                 latest_by_id[item["id"]] = value
                 last_polled[item["id"]] = now
         latest_stations = [latest_by_id[item["id"]] for item in all_enabled_inputs if item["id"] in latest_by_id]
@@ -5280,8 +5290,8 @@ async def polling_loop() -> None:
         except asyncio.CancelledError:
             raise
         except Exception:
-            # Keep the service alive; a later cycle retries failed polling.
-            pass
+            # Keep the service alive, but never hide why automatic dispatch stopped.
+            logger.exception("Automatic input polling/dispatch cycle failed")
         await asyncio.sleep(1)
 
 
