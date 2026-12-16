@@ -51,3 +51,19 @@ Set **Response format** to **JSON** to use dotted-path mapping, including nested
 - Keep bearer tokens and Basic-auth credentials private.
 - The endpoint must be trusted; custom headers are sent with each poll.
 - The connector does not accept arbitrary local paths or write files.
+
+## Live365 station status JSON
+
+A Live365 station status endpoint may expose the current track as a nested object under `current-track`. For a response with `current-track.title`, `current-track.artist`, `current-track.art`, and `current-track.duration`, use this mapping:
+
+```json
+{
+  "title": "current-track.title",
+  "artist": "current-track.artist",
+  "art": "current-track.art",
+  "duration": "current-track.duration",
+  "album": ""
+}
+```
+
+The `album` path is intentionally blank when the response does not include album metadata. This mapping is based on the returned station-status JSON shape; it does not imply that every Live365 station endpoint or account exposes the same fields. Configure the documented station endpoint and verify it with **Test connection**.
