@@ -1023,6 +1023,14 @@ class OutputCreate(BaseModel):
     telegram_message_template: str = Field(default="Now Playing: {artist} - {title}", max_length=4096)
     groupme_bot_id: str = Field(default="", max_length=256)
     groupme_message_template: str = Field(default="Now Playing: {artist} - {title}", max_length=1000)
+    mastodon_instance_url: str = Field(default="", max_length=2048)
+    mastodon_access_token: str = Field(default="", max_length=2048)
+    mastodon_visibility: Literal["public", "unlisted", "private", "direct"] = "public"
+    mastodon_message_template: str = Field(default="Now Playing: {artist} - {title}", max_length=5000)
+    bluesky_pds_url: str = Field(default="https://bsky.social", max_length=2048)
+    bluesky_handle: str = Field(default="", max_length=300)
+    bluesky_app_password: str = Field(default="", max_length=2048)
+    bluesky_message_template: str = Field(default="Now Playing: {artist} - {title}", max_length=300)
     smtp_from: str = Field(default="", max_length=320)
     smtp_to: str = Field(default="", max_length=2000)
     smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
@@ -1075,6 +1083,18 @@ class OutputCreate(BaseModel):
                 raise ValueError("GroupMe Chat Message requires the GroupMe Bot API transport.")
             if not self.groupme_bot_id.strip():
                 raise ValueError("GroupMe Chat Message requires a GroupMe bot ID.")
+        if self.output_type == "mastodon_post":
+            parsed = urlsplit(self.mastodon_instance_url.strip())
+            if self.transport != "http" or parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+                raise ValueError("Mastodon requires an HTTPS instance origin, such as https://mastodon.social.")
+            if not self.mastodon_access_token.strip():
+                raise ValueError("Mastodon requires an access token with write:statuses permission.")
+        if self.output_type == "bluesky_post":
+            parsed = urlsplit(self.bluesky_pds_url.strip())
+            if self.transport != "http" or parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+                raise ValueError("Bluesky requires a secure HTTPS PDS origin, such as https://bsky.social.")
+            if not self.bluesky_handle.strip() or not self.bluesky_app_password.strip():
+                raise ValueError("Bluesky requires an account handle and an app password.")
         if self.output_type == "tunein_radio":
             if self.transport != "http":
                 raise ValueError("TuneIn Radio requires the HTTP transport.")
@@ -1173,7 +1193,7 @@ class OutputCreate(BaseModel):
                 raise ValueError("Enter the Omnia.9 metadata parameter URL without credentials, query parameters, or a fragment.")
             if not re.search(r"/parameter/stream[1-3]/strm_new/metadata_strm/?$", parsed_omnia.path):
                 raise ValueError("Omnia.9 URL must end with /parameter/stream1/strm_new/metadata_strm (use stream2 or stream3 when appropriate).")
-        if self.transport in {"http", "icecast", "shoutcast"} and self.output_type not in {"tunein_radio", "iono_fm", "aiir_cms", "radioplayer", "spinitron", "omnia9_streaming"}:
+        if self.transport in {"http", "icecast", "shoutcast"} and self.output_type not in {"tunein_radio", "iono_fm", "aiir_cms", "radioplayer", "spinitron", "omnia9_streaming", "mastodon_post", "bluesky_post"}:
             parsed = urlsplit(self.url)
             if parsed.scheme not in {"http", "https"} or not parsed.hostname:
                 raise ValueError("HTTP and streaming-server URLs must be absolute HTTP or HTTPS URLs.")
@@ -1231,6 +1251,14 @@ def output_payload(item: OutputCreate, output_id: str | None = None) -> dict[str
         "telegram_message_template": item.telegram_message_template,
         "groupme_bot_id": item.groupme_bot_id,
         "groupme_message_template": item.groupme_message_template,
+        "mastodon_instance_url": item.mastodon_instance_url.strip().rstrip("/"),
+        "mastodon_access_token": item.mastodon_access_token,
+        "mastodon_visibility": item.mastodon_visibility,
+        "mastodon_message_template": item.mastodon_message_template,
+        "bluesky_pds_url": item.bluesky_pds_url.strip().rstrip("/"),
+        "bluesky_handle": item.bluesky_handle.strip(),
+        "bluesky_app_password": item.bluesky_app_password,
+        "bluesky_message_template": item.bluesky_message_template,
         "port": item.port, "append_newline": item.append_newline,
         "server_username": item.server_username.strip(), "server_password": item.server_password,
         "pathfinder_slot": item.pathfinder_slot.strip(), "pathfinder_tls": item.pathfinder_tls,
@@ -7383,6 +7411,10 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="A Telegram Bot API token is required.")
     if item.output_type == "groupme_chat_message" and not item.groupme_bot_id.strip():
         raise HTTPException(status_code=422, detail="A GroupMe bot ID is required.")
+    if item.output_type == "mastodon_post" and not item.mastodon_access_token.strip():
+        raise HTTPException(status_code=422, detail="A Mastodon access token is required.")
+    if item.output_type == "bluesky_post" and not item.bluesky_app_password.strip():
+        raise HTTPException(status_code=422, detail="A Bluesky app password is required.")
     if item.output_type == "send_email" and item.smtp_username.strip() and not item.smtp_password:
         raise HTTPException(status_code=422, detail="An SMTP password is required when SMTP authentication is enabled.")
     if item.output_type == "send_email" and not item.smtp_username.strip() and item.smtp_password:
@@ -7416,6 +7448,14 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
     saved["telegram_bot_token_configured"] = bool(payload.get("telegram_bot_token"))
     saved.pop("groupme_bot_id", None)
     saved["groupme_bot_id_configured"] = bool(payload.get("groupme_bot_id"))
+    saved.pop("mastodon_access_token", None)
+    saved["mastodon_access_token_configured"] = bool(payload.get("mastodon_access_token"))
+    saved.pop("bluesky_app_password", None)
+    saved["bluesky_app_password_configured"] = bool(payload.get("bluesky_app_password"))
+    saved.pop("mastodon_access_token", None)
+    saved["mastodon_access_token_configured"] = bool(payload.get("mastodon_access_token"))
+    saved.pop("bluesky_app_password", None)
+    saved["bluesky_app_password_configured"] = bool(payload.get("bluesky_app_password"))
     saved.pop("ftp_password", None)
     saved["ftp_password_configured"] = bool(payload.get("ftp_password"))
     saved.pop("wordpress_station_key", None)
@@ -7453,6 +7493,14 @@ async def update_output(output_id: str, item: OutputCreate) -> dict[str, Any]:
         payload["groupme_bot_id"] = payload.get("groupme_bot_id") or existing.get("groupme_bot_id", "")
         if not payload["groupme_bot_id"]:
             raise HTTPException(status_code=422, detail="A GroupMe bot ID is required.")
+    if item.output_type == "mastodon_post":
+        payload["mastodon_access_token"] = payload.get("mastodon_access_token") or existing.get("mastodon_access_token", "")
+        if not payload["mastodon_access_token"]:
+            raise HTTPException(status_code=422, detail="A Mastodon access token is required.")
+    if item.output_type == "bluesky_post":
+        payload["bluesky_app_password"] = payload.get("bluesky_app_password") or existing.get("bluesky_app_password", "")
+        if not payload["bluesky_app_password"]:
+            raise HTTPException(status_code=422, detail="A Bluesky app password is required.")
     if item.output_type == "telegram_chat_message":
         payload["telegram_bot_token"] = payload.get("telegram_bot_token") or existing.get("telegram_bot_token", "")
         if not payload["telegram_bot_token"]:
