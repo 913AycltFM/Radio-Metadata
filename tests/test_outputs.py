@@ -1887,9 +1887,9 @@ class StationSpecificOutputRoutingTests(unittest.IsolatedAsyncioTestCase):
             main_module.pending_output_metadata.clear()
 
     def test_output_station_assignment_defaults_to_all_and_validates_ids(self):
-        default = OutputCreate(name="Legacy-compatible output")
+        default = OutputCreate(name="Legacy-compatible output", url="https://example.invalid/metadata")
         self.assertEqual(default.station_id, "*")
-        selected = OutputCreate(name="Main output", station_id="main-input")
+        selected = OutputCreate(name="Main output", url="https://example.invalid/metadata", station_id="main-input")
         self.assertEqual(selected.station_id, "main-input")
         with self.assertRaises(ValueError):
-            OutputCreate(name="Invalid output", station_id="Main Station!")
+            OutputCreate(name="Invalid output", url="https://example.invalid/metadata", station_id="Main Station!")
