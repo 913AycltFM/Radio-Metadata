@@ -1109,8 +1109,8 @@ class OutputCreate(BaseModel):
                 raise ValueError("Bluesky requires a secure HTTPS PDS origin, such as https://bsky.social.")
         if self.output_type in {"radiode", "radioreg_net", "getmeradio"} and self.transport != "http":
             raise ValueError("Station directory outputs require the HTTP transport.")
-        if self.output_type in {"google_analytics_4", "matomo_analytics"} and self.transport != "http":
-            raise ValueError("Analytics outputs require the HTTP transport.")
+        if self.output_type in {"google_analytics_4", "matomo_analytics"} and (self.transport != "http" or self.method != "POST"):
+            raise ValueError("Analytics outputs require HTTP POST.")
         if self.output_type == "google_analytics_4":
             if not re.fullmatch(r"G-[A-Z0-9]+", self.ga4_measurement_id.strip()):
                 raise ValueError("Enter a valid GA4 Measurement ID beginning with G-")
@@ -1228,7 +1228,7 @@ class OutputCreate(BaseModel):
                 raise ValueError("Enter the Omnia.9 metadata parameter URL without credentials, query parameters, or a fragment.")
             if not re.search(r"/parameter/stream[1-3]/strm_new/metadata_strm/?$", parsed_omnia.path):
                 raise ValueError("Omnia.9 URL must end with /parameter/stream1/strm_new/metadata_strm (use stream2 or stream3 when appropriate).")
-        if self.transport in {"http", "icecast", "shoutcast"} and self.output_type not in {"tunein_radio", "iono_fm", "aiir_cms", "radioplayer", "spinitron", "omnia9_streaming", "mastodon_post", "bluesky_post", "radiode", "radioreg_net", "getmeradio"}:
+        if self.transport in {"http", "icecast", "shoutcast"} and self.output_type not in {"tunein_radio", "iono_fm", "aiir_cms", "radioplayer", "spinitron", "omnia9_streaming", "mastodon_post", "bluesky_post", "radiode", "radioreg_net", "getmeradio", "google_analytics_4", "matomo_analytics"}:
             parsed = urlsplit(self.url)
             if parsed.scheme not in {"http", "https"} or not parsed.hostname:
                 raise ValueError("HTTP and streaming-server URLs must be absolute HTTP or HTTPS URLs.")
