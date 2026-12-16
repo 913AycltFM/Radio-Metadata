@@ -1198,7 +1198,7 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
                         value = ""
                         break
                 return "" if value is None else str(value)
-            return re.sub(r"\\{\\{\\s*([A-Za-z0-9_.]+)\\s*\\}\\}", replace, str(template or ""))
+            return re.sub(r"\{\{\s*([A-Za-z0-9_.]+)\s*\}\}", replace, str(template or ""))
         content_template = destination.get("discord_message_template") or "Now playing on {{ station.name }}:"
         title_template = destination.get("discord_title_template") or "{{ now_playing.song.title }}"
         description_template = destination.get("discord_description_template") or "{{ now_playing.song.artist }}"
