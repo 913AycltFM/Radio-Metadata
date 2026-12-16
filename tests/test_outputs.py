@@ -70,6 +70,34 @@ class PlannedOutputProfileTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+
+class DiscordWebhookOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_discord_webhook_posts_discord_content_json(self):
+        class Response:
+            status_code = 204
+            is_success = True
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs):
+                self.url = url
+                self.body = kwargs["content"]
+                self.headers = kwargs["headers"]
+                return Response()
+        client = Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result = await deliver_output({
+                "output_type": "discord_webhook", "transport": "http",
+                "method": "POST", "url": "https://discord.com/api/webhooks/123/token",
+                "content_type": "application/json",
+                "payload_template": '{"content":"Now Playing: {artist} - {title}"}',
+            }, {"artist": "Test Artist", "title": "Test Track"})
+        self.assertTrue(result["success"], result["message"])
+        self.assertEqual(client.url, "https://discord.com/api/webhooks/123/token")
+        self.assertEqual(json.loads(client.body), {"content": "Now Playing: Test Artist - Test Track"})
+        self.assertEqual(client.headers["Content-Type"], "application/json")
+
 class GenericWebhookOutputTests(unittest.IsolatedAsyncioTestCase):
     async def test_generic_webhook_posts_configured_json_payload(self):
         class Response:
@@ -1266,7 +1294,7 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
 
     def test_all_master_output_profiles_are_accepted(self):
         from app.main import OUTPUT_PROFILE_TYPES
-        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 48)
+        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 49)
         for profile in OUTPUT_PROFILE_TYPES:
             with self.subTest(profile=profile):
                 if profile == "npr_composer_playlist":
