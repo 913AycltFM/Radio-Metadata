@@ -3230,7 +3230,7 @@ async def read_station(client: httpx.AsyncClient, source: dict[str, Any], *, rec
         "online": False,
     }
     try:
-        async with client.stream("GET", endpoint) as response:
+        async with client.stream("GET", endpoint, headers={"Accept-Encoding": "identity"}) as response:
             response.raise_for_status()
             chunks: list[bytes] = []
             total_bytes = 0
