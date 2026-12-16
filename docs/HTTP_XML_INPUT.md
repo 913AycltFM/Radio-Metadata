@@ -43,7 +43,7 @@ The first path component may include the document root or begin below it. XML na
 
 ## JSON remains supported
 
-Set **Response format** to **JSON** to use the existing dotted-path mapping, including nested paths such as `now_playing.song.title`. HTTP GET/POST method selection, authentication, custom headers, polling, connection tests, song history, metadata rules, and enabled outputs work for both response formats.
+Set **Response format** to **JSON** to use dotted-path mapping, including nested paths such as `now_playing.song.title`. Leave optional mapping values blank to disable those fields; the required `title` path must remain non-empty. If a mapped title is not present, the connection test reports the configured path and available top-level JSON keys to help correct the mapping. HTTP GET/POST method selection, authentication, custom headers, polling, connection tests, song history, metadata rules, and enabled outputs work for both response formats.
 
 ## Security
 
