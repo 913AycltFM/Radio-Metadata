@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import ftplib
+import smtplib
+from email.message import EmailMessage
 import html
 import json
 import re
@@ -819,6 +821,54 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
             ),
         }
     transport = str(destination.get("transport") or "http").lower()
+    if transport == "smtp":
+        if profile_id != "send_email":
+            return {"success": False, "status_code": None, "message": "SMTP transport is reserved for the Send E-mail output profile."}
+        host = str(destination.get("smtp_host") or "").strip()
+        sender = str(destination.get("smtp_from") or "").strip()
+        recipients = [part.strip() for part in re.split(r"[,;]", str(destination.get("smtp_to") or "")) if part.strip()]
+        username = str(destination.get("smtp_username") or "").strip()
+        password = str(destination.get("smtp_password") or "")
+        security = str(destination.get("smtp_security") or "starttls").lower()
+        try:
+            port = int(destination.get("smtp_port") or (465 if security == "ssl" else 587))
+        except (TypeError, ValueError, OverflowError):
+            port = 0
+        if not host or not sender or not recipients or not 1 <= port <= 65535:
+            return {"success": False, "status_code": None, "message": "Send E-mail requires a valid SMTP host, port, sender, and recipient list."}
+        if security not in {"starttls", "ssl", "none"}:
+            return {"success": False, "status_code": None, "message": "Choose SMTP security: STARTTLS, SSL/TLS, or none."}
+        if username and not password:
+            return {"success": False, "status_code": None, "message": "SMTP password is required when authentication is enabled."}
+        subject = render_template(str(destination.get("email_subject_template") or "Now Playing: {artist} - {title}"), metadata).replace("\\r", " ").replace("\\n", " ").strip()[:500]
+        body = render_template(str(destination.get("email_body_template") or "{artist} - {title}"), metadata)
+        if not subject:
+            return {"success": False, "status_code": None, "message": "E-mail subject cannot be empty."}
+        message = EmailMessage()
+        message["From"] = sender
+        message["To"] = ", ".join(recipients)
+        message["Subject"] = subject
+        message.set_content(body)
+        def send_mail() -> None:
+            client = smtplib.SMTP_SSL(host, port, timeout=12) if security == "ssl" else smtplib.SMTP(host, port, timeout=12)
+            try:
+                client.ehlo()
+                if security == "starttls":
+                    client.starttls()
+                    client.ehlo()
+                if username:
+                    client.login(username, password)
+                client.send_message(message)
+            finally:
+                try:
+                    client.quit()
+                except (OSError, smtplib.SMTPException):
+                    client.close()
+        try:
+            await asyncio.wait_for(asyncio.to_thread(send_mail), timeout=18.0)
+            return {"success": True, "status_code": None, "message": f"Sent now-playing e-mail to {len(recipients)} recipient(s) via {host}:{port} ({security.upper()})."}
+        except (OSError, smtplib.SMTPException, asyncio.TimeoutError) as exc:
+            return {"success": False, "status_code": None, "message": f"SMTP e-mail delivery failed: {str(exc)[:350]}"}
     if transport == "nprcadence":
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
             return await deliver_npr_cadence(destination, metadata, client)
