@@ -75,6 +75,7 @@ class OutputRegistryTests(unittest.TestCase):
             "track_history_xml_html",
             "send_email",
             "telegram_chat_message",
+            "groupme_chat_message",
         }
         registered = set(OUTPUT_ADAPTERS.profile_ids()) | explicit_handlers
         implemented = {
