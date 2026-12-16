@@ -192,6 +192,36 @@ class SocialMediaOutputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(record["$type"],"app.bsky.feed.post")
         self.assertEqual(client.calls[1][1]["json"]["repo"],"did:plc:station")
 
+    async def test_bluesky_uses_live_dj_template_when_streamer_is_present(self):
+        class Response:
+            def __init__(self, status, data): self.status_code, self.is_success, self.data = status, True, data
+            def json(self): return self.data
+        class Client:
+            def __init__(self, **kwargs): self.calls=[]
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs):
+                self.calls.append((url, kwargs))
+                if url.endswith("createSession"):
+                    return Response(200, {"accessJwt":"jwt-private","did":"did:plc:station"})
+                return Response(200, {"uri":"at://did:plc:station/app.bsky.feed.post/abc","cid":"bafy"})
+        client=Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result=await deliver_output({
+                "output_type":"bluesky_post","transport":"http",
+                "bluesky_pds_url":"https://bsky.social","bluesky_handle":"station.bsky.social",
+                "bluesky_app_password":"private-app-password",
+                "bluesky_message_template":"Now Playing: {artist} - {title}",
+                "bluesky_live_message_template":"Now playing on {{ station.name }}: {{ now_playing.song.title }} by {{ now_playing.song.artist }} with {{ live.streamer_name }}",
+            },{
+                "artist":"Test Artist","title":"Test Track","station":{"name":"91.3 Ayclt FM"},
+                "live":{"streamer_name":"DJ WolfDen"},
+                "now_playing":{"song":{"artist":"Test Artist","title":"Test Track"}},
+            })
+        self.assertTrue(result["success"],result["message"])
+        record=client.calls[1][1]["json"]["record"]
+        self.assertEqual(record["text"],"Now playing on 91.3 Ayclt FM: Test Track by Test Artist with DJ WolfDen")
+
     def test_social_profiles_validate_required_credentials_and_https(self):
         with self.assertRaisesRegex(ValueError,"Mastodon requires an HTTPS instance origin"):
             OutputCreate(name="Mastodon",output_type="mastodon_post",transport="http",
