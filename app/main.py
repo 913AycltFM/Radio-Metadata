@@ -71,6 +71,8 @@ last_live_override_state: dict[str, str | None] = {}
 last_input_schedule_state: dict[str, str | None] = {}
 last_rds_sequence: dict[str, int] = {}
 rds_output_locks: dict[str, asyncio.Lock] = {}
+pending_output_metadata: dict[str, dict[str, Any]] = {}
+last_output_push_at: dict[str, float] = {}
 logger = logging.getLogger("radio_metadata.outputs")
 UPDATE_STATUS_FILE = Path(os.getenv("RADIO_METADATA_UPDATE_STATUS", "/var/lib/radio-metadata/update-status.json"))
 GITHUB_REPO = "913AycltFM/radio-metadata"
@@ -1037,6 +1039,7 @@ class OutputCreate(BaseModel):
     content_type: Literal["application/json", "text/plain", "application/x-www-form-urlencoded", "application/xml", "text/xml", "text/html"] = "application/json"
     payload_template: str = Field(default=DEFAULT_TEMPLATE, max_length=20000)
     enabled: bool = True
+    push_interval_seconds: int = Field(default=1, ge=1, le=300)
 
     @model_validator(mode="after")
     def validate_destination(self) -> "OutputCreate":
@@ -1223,6 +1226,7 @@ def output_payload(item: OutputCreate, output_id: str | None = None) -> dict[str
         "pathfinder_slot": item.pathfinder_slot.strip(), "pathfinder_tls": item.pathfinder_tls,
         "mount": item.mount.strip(), "stream_id": item.stream_id,
         "content_type": item.content_type, "payload_template": item.payload_template,
+        "push_interval_seconds": item.push_interval_seconds,
         "enabled": item.enabled,
     }
 
@@ -1347,11 +1351,32 @@ async def dispatch_metadata(metadata: dict[str, Any]) -> None:
     destinations = [item for item in list_outputs(include_secrets=True) if item["enabled"]]
     if not destinations:
         return
-    results = await asyncio.gather(
-        *(deliver_output(destination, metadata) for destination in destinations),
-        return_exceptions=True,
-    )
-    for destination, result in zip(destinations, results):
+    # Retain the newest metadata for each destination during its own cooldown.
+    for destination in destinations:
+        pending_output_metadata[str(destination["id"])] = dict(metadata)
+
+
+async def flush_pending_output_metadata() -> None:
+    destinations = {str(item["id"]): item for item in list_outputs(include_secrets=True) if item.get("enabled")}
+    now = asyncio.get_running_loop().time()
+    due: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for output_id, metadata in list(pending_output_metadata.items()):
+        destination = destinations.get(output_id)
+        if destination is None:
+            pending_output_metadata.pop(output_id, None)
+            last_output_push_at.pop(output_id, None)
+            continue
+        interval = max(1, min(300, int(destination.get("push_interval_seconds") or 1)))
+        previous = last_output_push_at.get(output_id)
+        if previous is not None and now - previous < interval:
+            continue
+        pending_output_metadata.pop(output_id, None)
+        last_output_push_at[output_id] = now
+        due.append((destination, metadata))
+    if not due:
+        return
+    results = await asyncio.gather(*(deliver_output(destination, metadata) for destination, metadata in due), return_exceptions=True)
+    for (destination, metadata), result in zip(due, results):
         if isinstance(result, Exception):
             result = {"success": False, "status_code": None, "message": str(result)[:500]}
         record_output_log(destination, metadata, result, datetime.now(timezone.utc).isoformat())
@@ -5287,6 +5312,7 @@ async def polling_loop() -> None:
     while True:
         try:
             await poll_sources(due_only=True)
+            await flush_pending_output_metadata()
         except asyncio.CancelledError:
             raise
         except Exception:
