@@ -8,7 +8,36 @@ from unittest.mock import AsyncMock, patch
 
 from app import database
 from app.outputs import DEFAULT_TEMPLATE, deliver_output, render_template
-from app.main import OutputCreate, update_output
+from app.main import OutputCreate, output_payload, update_output
+
+
+class DiscordOutputPersistenceTests(unittest.TestCase):
+    def test_discord_embed_website_and_custom_fields_survive_output_payload(self):
+        item = OutputCreate(
+            name="Discord Now Playing",
+            output_type="discord_webhook",
+            transport="http",
+            url="https://discord.com/api/webhooks/example/token",
+            discord_url_template="https://www.913aycltfm.com/",
+            discord_message_template="Now playing on {{ station.name }}:",
+            discord_title_template="{{ now_playing.song.title }}",
+            discord_description_template="{{ now_playing.song.artist }}",
+            discord_author_template="{{ live.streamer_name }}",
+            discord_thumbnail_template="{{ now_playing.song.art }}",
+            discord_footer_text="La Marque Texas #1 Hit Music Station",
+            discord_embed_color="#e2e2e2",
+            discord_include_timestamp=False,
+        )
+        payload = output_payload(item)
+        self.assertEqual(payload["discord_url_template"], "https://www.913aycltfm.com/")
+        self.assertEqual(payload["discord_message_template"], "Now playing on {{ station.name }}:")
+        self.assertEqual(payload["discord_title_template"], "{{ now_playing.song.title }}")
+        self.assertEqual(payload["discord_description_template"], "{{ now_playing.song.artist }}")
+        self.assertEqual(payload["discord_author_template"], "{{ live.streamer_name }}")
+        self.assertEqual(payload["discord_thumbnail_template"], "{{ now_playing.song.art }}")
+        self.assertEqual(payload["discord_footer_text"], "La Marque Texas #1 Hit Music Station")
+        self.assertEqual(payload["discord_embed_color"], "#e2e2e2")
+        self.assertFalse(payload["discord_include_timestamp"])
 
 
 class PlannedOutputProfileTests(unittest.IsolatedAsyncioTestCase):
