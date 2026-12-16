@@ -918,13 +918,13 @@ async def deliver_radiode(destination: dict[str, Any], metadata: dict[str, Any])
 
 
 async def deliver_radioreg_net(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
-    """Send current and next-song metadata to the configured RadioReg webhook."""
-    webhook_url = str(destination.get("radioreg_webhook_url") or "").strip()
-    api_key = str(destination.get("radioreg_org_token") or "").strip()
+    """Send now-playing metadata to the RadioReg stream update API."""
+    stream_id = str(destination.get("radioreg_stream_id") or "").strip()
+    api_token = str(destination.get("radioreg_org_token") or "").strip()
     artist = str(metadata.get("artist") or "").strip()
     title = str(metadata.get("title") or "").strip()
-    if not webhook_url or not api_key:
-        return {"success": False, "status_code": None, "message": "RadioReg webhook URL and organization API key are required."}
+    if not stream_id or not api_token:
+        return {"success": False, "status_code": None, "message": "RadioReg stream ID and organization API token are required."}
     if not artist or not title:
         return {"success": False, "status_code": None, "message": "RadioReg requires both artist and title; no request was sent."}
     payload = {
@@ -938,18 +938,19 @@ async def deliver_radioreg_net(destination: dict[str, Any], metadata: dict[str, 
     if destination.get("radioreg_send_cover_art", True):
         payload["art"] = str(metadata.get("art") or metadata.get("artwork_url") or "")
         payload["nextArt"] = str(metadata.get("next_art") or metadata.get("next_artwork_url") or "")
+    endpoint = f"https://api.radioreg.net/stream/update/{stream_id}"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
             response = await client.post(
-                webhook_url,
+                endpoint,
                 json=payload,
-                headers={"X-API-KEY": api_key, "Accept": "application/json", "Content-Type": "application/json"},
+                headers={"X-API-KEY": api_token, "Accept": "application/json", "Content-Type": "application/json"},
             )
         if response.is_success:
-            return {"success": True, "status_code": response.status_code, "message": "RadioReg accepted the webhook metadata update."}
-        return {"success": False, "status_code": response.status_code, "message": f"RadioReg webhook delivery failed (HTTP {response.status_code}). Check the webhook URL and organization API key."}
+            return {"success": True, "status_code": response.status_code, "message": "RadioReg accepted the stream metadata update."}
+        return {"success": False, "status_code": response.status_code, "message": f"RadioReg stream update failed (HTTP {response.status_code}). Check the stream ID and organization API token."}
     except httpx.HTTPError:
-        return {"success": False, "status_code": None, "message": "RadioReg webhook request failed due to a network or HTTP transport error."}
+        return {"success": False, "status_code": None, "message": "RadioReg stream update failed due to a network or HTTP transport error."}
 
 
 async def deliver_getmeradio(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
