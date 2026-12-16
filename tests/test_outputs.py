@@ -132,8 +132,8 @@ class SocialMediaOutputTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError,"Mastodon requires an HTTPS instance origin"):
             OutputCreate(name="Mastodon",output_type="mastodon_post",transport="http",
                          mastodon_instance_url="http://mastodon.social",mastodon_access_token="token")
-        with self.assertRaisesRegex(ValueError,"Bluesky requires an account handle and an app password"):
-            OutputCreate(name="Bluesky",output_type="bluesky_post",transport="http")
+        bluesky_edit=OutputCreate(name="Bluesky",output_type="bluesky_post",transport="http")
+        self.assertEqual(bluesky_edit.bluesky_pds_url,"https://bsky.social")
         mastodon=OutputCreate(name="Mastodon",output_type="mastodon_post",transport="http",
             mastodon_instance_url="https://mastodon.social",mastodon_access_token="token")
         bluesky=OutputCreate(name="Bluesky",output_type="bluesky_post",transport="http",
