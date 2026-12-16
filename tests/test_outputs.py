@@ -4,7 +4,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from app import database
 from app.outputs import DEFAULT_TEMPLATE, deliver_output, render_template
@@ -1849,3 +1849,47 @@ class GenericNetworkOutputValidationTests(unittest.IsolatedAsyncioTestCase):
         connect.assert_not_called()
         self.assertFalse(pathfinder_result["success"])
         self.assertIn("valid host", pathfinder_result["message"])
+
+
+class StationSpecificOutputRoutingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_dispatch_only_queues_outputs_assigned_to_incoming_station(self):
+        import app.main as main_module
+
+        main_module.pending_output_metadata.clear()
+        destinations = [
+            {"id": "main-output", "name": "Main output", "enabled": True, "station_id": "main-input"},
+            {"id": "hd2-output", "name": "HD2 output", "enabled": True, "station_id": "hd2-input"},
+            {"id": "all-output", "name": "All station output", "enabled": True, "station_id": "*"},
+        ]
+        with (
+            patch.object(main_module, "get_active_live_override", return_value=None),
+            patch.object(main_module, "get_active_scheduled_message", return_value=None),
+            patch.object(main_module, "apply_artwork", side_effect=lambda metadata, entries: metadata),
+            patch.object(main_module, "get_application_settings", return_value={}),
+            patch.object(main_module, "get_station_artwork_settings", return_value={}),
+            patch.object(main_module, "lookup_artwork", new=AsyncMock(side_effect=lambda metadata, **kwargs: metadata)),
+            patch.object(main_module, "apply_data_rules", side_effect=lambda metadata, rules, station_id: (metadata, True, [])),
+            patch.object(main_module, "list_artwork_entries", return_value=[]),
+            patch.object(main_module, "list_data_rules", return_value=[]),
+            patch.object(main_module, "dispatch_rds_metadata", new=AsyncMock()),
+            patch.object(main_module, "list_outputs", return_value=destinations),
+        ):
+            await main_module.dispatch_metadata({
+                "id": "main-input", "name": "Main", "artist": "Test Artist",
+                "title": "Main Track", "online": True,
+            })
+
+        try:
+            self.assertEqual(set(main_module.pending_output_metadata), {"main-output", "all-output"})
+            self.assertEqual(main_module.pending_output_metadata["main-output"]["title"], "Main Track")
+            self.assertEqual(main_module.pending_output_metadata["all-output"]["title"], "Main Track")
+        finally:
+            main_module.pending_output_metadata.clear()
+
+    def test_output_station_assignment_defaults_to_all_and_validates_ids(self):
+        default = OutputCreate(name="Legacy-compatible output")
+        self.assertEqual(default.station_id, "*")
+        selected = OutputCreate(name="Main output", station_id="main-input")
+        self.assertEqual(selected.station_id, "main-input")
+        with self.assertRaises(ValueError):
+            OutputCreate(name="Invalid output", station_id="Main Station!")
