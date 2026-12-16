@@ -1247,7 +1247,7 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
             ET.SubElement(event, "image").text = artwork
         body = ET.tostring(event, encoding="unicode")
         content_type = "application/xml"
-    else:
+    elif destination.get("output_type") != "discord_webhook":
         body = render_template(
             body_template, metadata,
             json_mode=content_type == "application/json",
