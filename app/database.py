@@ -757,7 +757,7 @@ def list_outputs(*, include_secrets: bool = False) -> list[dict[str, Any]]:
     for row in rows:
         item = dict(row)
         config = json.loads(item.pop("server_config") or "{}")
-        item.update(config if include_secrets else {k: v for k, v in config.items() if k not in {"server_password", "cadence_client_secret", "ftp_password", "wordpress_station_key", "tunein_partner_key", "iono_password", "aiir_password", "radioplayer_password", "spinitron_api_key", "smtp_password", "telegram_bot_token", "groupme_bot_id", "mastodon_access_token", "bluesky_app_password"}})
+        item.update(config if include_secrets else {k: v for k, v in config.items() if k not in {"server_password", "cadence_client_secret", "ftp_password", "wordpress_station_key", "tunein_partner_key", "iono_password", "aiir_password", "radioplayer_password", "spinitron_api_key", "smtp_password", "telegram_bot_token", "groupme_bot_id", "mastodon_access_token", "bluesky_app_password", "radiode_api_key", "radioreg_org_token", "getmeradio_token"}})
         item["password_configured"] = bool(config.get("server_password"))
         item["cadence_secret_configured"] = bool(config.get("cadence_client_secret"))
         item["ftp_password_configured"] = bool(config.get("ftp_password"))
@@ -772,6 +772,9 @@ def list_outputs(*, include_secrets: bool = False) -> list[dict[str, Any]]:
         item["groupme_bot_id_configured"] = bool(config.get("groupme_bot_id"))
         item["mastodon_access_token_configured"] = bool(config.get("mastodon_access_token"))
         item["bluesky_app_password_configured"] = bool(config.get("bluesky_app_password"))
+        item["radiode_api_key_configured"] = bool(config.get("radiode_api_key"))
+        item["radioreg_org_token_configured"] = bool(config.get("radioreg_org_token"))
+        item["getmeradio_token_configured"] = bool(config.get("getmeradio_token"))
         item["enabled"] = bool(item["enabled"])
         item["append_newline"] = bool(item["append_newline"])
         result.append(item)
