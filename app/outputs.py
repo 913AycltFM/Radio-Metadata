@@ -804,9 +804,97 @@ async def deliver_pathfinder_core(destination: dict[str, Any], metadata: dict[st
                 pass
 
 
+async def deliver_mastodon_post(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    """Publish a now-playing status to a Mastodon-compatible instance."""
+    base_url = str(destination.get("mastodon_instance_url") or "").strip().rstrip("/")
+    token = str(destination.get("mastodon_access_token") or "").strip()
+    visibility = str(destination.get("mastodon_visibility") or "public")
+    message_text = render_template(
+        str(destination.get("mastodon_message_template") or "Now Playing: {artist} - {title}"),
+        metadata,
+    )
+    if not base_url or not token:
+        return {"success": False, "status_code": None, "message": "Mastodon instance URL and access token are required."}
+    if not message_text.strip() or len(message_text) > 5000:
+        return {"success": False, "status_code": None, "message": "Mastodon post must contain text and be no longer than 5,000 characters."}
+    if visibility not in {"public", "unlisted", "private", "direct"}:
+        return {"success": False, "status_code": None, "message": "Choose a valid Mastodon post visibility."}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
+            response = await client.post(
+                base_url + "/api/v1/statuses",
+                data={"status": message_text, "visibility": visibility},
+                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            )
+        if response.is_success:
+            try:
+                data = response.json()
+            except (ValueError, TypeError):
+                data = {}
+            if isinstance(data, dict) and data.get("id"):
+                return {"success": True, "status_code": response.status_code, "message": "Mastodon accepted the now-playing post."}
+        return {"success": False, "status_code": response.status_code, "message": f"Mastodon did not accept the post (HTTP {response.status_code}). Check the instance URL, token scope (write:statuses), and post content."}
+    except httpx.HTTPError:
+        return {"success": False, "status_code": None, "message": "Mastodon request failed due to a network or HTTP transport error."}
+
+
+async def deliver_bluesky_post(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    """Create a Bluesky feed post using a PDS app password."""
+    pds_url = str(destination.get("bluesky_pds_url") or "https://bsky.social").strip().rstrip("/")
+    handle = str(destination.get("bluesky_handle") or "").strip()
+    app_password = str(destination.get("bluesky_app_password") or "").strip()
+    message_text = render_template(
+        str(destination.get("bluesky_message_template") or "Now Playing: {artist} - {title}"),
+        metadata,
+    )
+    if not handle or not app_password:
+        return {"success": False, "status_code": None, "message": "Bluesky handle and app password are required."}
+    if not message_text.strip() or len(message_text) > 300:
+        return {"success": False, "status_code": None, "message": "Bluesky post must contain text and be no longer than 300 characters."}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
+            session = await client.post(
+                pds_url + "/xrpc/com.atproto.server.createSession",
+                json={"identifier": handle, "password": app_password},
+                headers={"Accept": "application/json"},
+            )
+            if not session.is_success:
+                return {"success": False, "status_code": session.status_code, "message": f"Bluesky sign-in failed (HTTP {session.status_code}). Check the handle, app password, and PDS URL."}
+            try:
+                session_data = session.json()
+            except (ValueError, TypeError):
+                session_data = {}
+            access_jwt = str(session_data.get("accessJwt") or "") if isinstance(session_data, dict) else ""
+            did = str(session_data.get("did") or "") if isinstance(session_data, dict) else ""
+            if not access_jwt or not did:
+                return {"success": False, "status_code": session.status_code, "message": "Bluesky sign-in response did not include a usable session."}
+            record = {
+                "$type": "app.bsky.feed.post",
+                "text": message_text,
+                "createdAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            }
+            response = await client.post(
+                pds_url + "/xrpc/com.atproto.repo.createRecord",
+                json={"repo": did, "collection": "app.bsky.feed.post", "record": record},
+                headers={"Authorization": f"Bearer {access_jwt}", "Accept": "application/json"},
+            )
+        if response.is_success:
+            try:
+                result = response.json()
+            except (ValueError, TypeError):
+                result = {}
+            if isinstance(result, dict) and result.get("uri") and result.get("cid"):
+                return {"success": True, "status_code": response.status_code, "message": "Bluesky accepted the now-playing post."}
+        return {"success": False, "status_code": response.status_code, "message": f"Bluesky did not accept the post (HTTP {response.status_code}). Check the account permissions and post content."}
+    except httpx.HTTPError:
+        return {"success": False, "status_code": None, "message": "Bluesky request failed due to a network or HTTP transport error."}
+
+
 OUTPUT_ADAPTERS = OutputAdapterRegistry()
 for _profile_id, _handler in (
     ("tunein_radio", deliver_tunein_radio),
+    ("mastodon_post", deliver_mastodon_post),
+    ("bluesky_post", deliver_bluesky_post),
     ("spinitron", deliver_spinitron),
     ("tundracast", deliver_tundracast),
     ("radioplayer", deliver_radioplayer),
