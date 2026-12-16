@@ -838,15 +838,36 @@ async def deliver_mastodon_post(destination: dict[str, Any], metadata: dict[str,
         return {"success": False, "status_code": None, "message": "Mastodon request failed due to a network or HTTP transport error."}
 
 
+def render_bluesky_template(template: str, metadata: dict[str, Any]) -> str:
+    """Render standard metadata tokens and AzuraCast-style nested live/song tokens."""
+    rendered = render_template(template, metadata)
+    station_data = metadata.get("station") if isinstance(metadata.get("station"), dict) else {}
+    live_data = metadata.get("live") if isinstance(metadata.get("live"), dict) else {}
+    now_playing = metadata.get("now_playing") if isinstance(metadata.get("now_playing"), dict) else {}
+    song_data = now_playing.get("song") if isinstance(now_playing.get("song"), dict) else {}
+    context = dict(metadata)
+    context["station"] = {**station_data, "name": str(station_data.get("name") or metadata.get("station_name") or metadata.get("station") or metadata.get("name") or "")}
+    context["live"] = {**live_data, "streamer_name": str(live_data.get("streamer_name") or metadata.get("streamer_name") or metadata.get("dj") or "")}
+    context["now_playing"] = {**now_playing, "song": {**song_data, "artist": str(song_data.get("artist") or metadata.get("artist") or ""), "title": str(song_data.get("title") or metadata.get("title") or "")}}
+    def replace(match: re.Match[str]) -> str:
+        value: Any = context
+        for part in match.group(1).strip().split("."):
+            value = value.get(part, "") if isinstance(value, dict) else ""
+        return "" if value is None else str(value)
+    return re.sub(r"\{\{\s*([A-Za-z0-9_.]+)\s*\}\}", replace, rendered)
+
+
 async def deliver_bluesky_post(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
     """Create a Bluesky feed post using a PDS app password."""
     pds_url = str(destination.get("bluesky_pds_url") or "https://bsky.social").strip().rstrip("/")
     handle = str(destination.get("bluesky_handle") or "").strip()
     app_password = str(destination.get("bluesky_app_password") or "").strip()
-    message_text = render_template(
-        str(destination.get("bluesky_message_template") or "Now Playing: {artist} - {title}"),
-        metadata,
-    )
+    live_data = metadata.get("live") if isinstance(metadata.get("live"), dict) else {}
+    streamer_name = str(live_data.get("streamer_name") or metadata.get("streamer_name") or metadata.get("dj") or "").strip()
+    standard_template = str(destination.get("bluesky_message_template") or "Now Playing: {artist} - {title}")
+    live_template = str(destination.get("bluesky_live_message_template") or "")
+    selected_template = live_template if streamer_name and live_template.strip() else standard_template
+    message_text = render_bluesky_template(selected_template, metadata)
     if not handle or not app_password:
         return {"success": False, "status_code": None, "message": "Bluesky handle and app password are required."}
     if not message_text.strip() or len(message_text) > 300:
