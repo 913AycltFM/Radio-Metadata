@@ -200,8 +200,9 @@ class StationDirectoryOutputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.params,{"token":"private-token","station_id":"12345","artist":"Test Artist","title":"Test Track"})
 
     def test_directory_output_validation(self):
-        with self.assertRaisesRegex(ValueError,"Radio.de requires"):
-            OutputCreate(name="Radio.de",output_type="radiode",transport="http")
+        with self.assertRaisesRegex(ValueError,"broadcast subdomain"):
+            OutputCreate(name="Radio.de",output_type="radiode",transport="http",
+                radiode_broadcast="bad subdomain",radiode_api_key="key")
         with self.assertRaisesRegex(ValueError,"GetMeRadio station ID"):
             OutputCreate(name="GetMeRadio",output_type="getmeradio",transport="http",
                 getmeradio_station_id="12",getmeradio_token="token")
