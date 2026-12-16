@@ -73,6 +73,7 @@ last_rds_sequence: dict[str, int] = {}
 rds_output_locks: dict[str, asyncio.Lock] = {}
 pending_output_metadata: dict[str, dict[str, Any]] = {}
 last_output_push_at: dict[str, float] = {}
+background_dispatch_tasks: set[asyncio.Task] = set()
 logger = logging.getLogger("radio_metadata.outputs")
 UPDATE_STATUS_FILE = Path(os.getenv("RADIO_METADATA_UPDATE_STATUS", "/var/lib/radio-metadata/update-status.json"))
 GITHUB_REPO = "913AycltFM/radio-metadata"
@@ -1317,6 +1318,22 @@ async def dispatch_rds_metadata(metadata: dict[str, Any]) -> None:
                 logger.warning("RDS output %s failed or was skipped for station %s: %s", destination["name"], station_id, result["message"])
 
 
+def _schedule_background_dispatch(coroutine: Any, task_name: str) -> None:
+    """Keep non-critical dispatch work alive without blocking input processing."""
+    task = asyncio.create_task(coroutine, name=task_name)
+    background_dispatch_tasks.add(task)
+
+    def _finished(completed: asyncio.Task) -> None:
+        background_dispatch_tasks.discard(completed)
+        if completed.cancelled():
+            return
+        error = completed.exception()
+        if error is not None:
+            logger.error("Background task %s failed: %s", task_name, error, exc_info=error)
+
+    task.add_done_callback(_finished)
+
+
 async def dispatch_metadata(metadata: dict[str, Any]) -> None:
     station_key = str(metadata.get("station_id") or metadata.get("id") or "")
     now = datetime.now(timezone.utc).isoformat()
@@ -1345,28 +1362,53 @@ async def dispatch_metadata(metadata: dict[str, Any]) -> None:
                 "scheduled_message_name": active["name"],
                 "metadata_override": "scheduled",
             }
+
+    # Apply local artwork and data rules synchronously. Remote artwork providers
+    # must never hold up artist/title delivery to configured outputs.
     metadata = apply_artwork(metadata, list_artwork_entries())
-    artwork_settings = get_application_settings()
-    station_artwork = get_station_artwork_settings(station_key) if station_key else {}
-    fallback_url = station_artwork.get("fallback_url") or artwork_settings.get("artwork_fallback_url", "")
-    provider_order = station_artwork.get("provider_order") or artwork_settings.get("artwork_provider_order", ["itunes", "deezer"])
-    metadata = await lookup_artwork(metadata, fallback_url=fallback_url, provider_order=provider_order)
-    metadata, accepted, applied_rules = apply_data_rules(metadata, list_data_rules(station_key or "*"), station_key or "*")
+    metadata, accepted, applied_rules = apply_data_rules(
+        metadata, list_data_rules(station_key or "*"), station_key or "*"
+    )
     if not accepted:
         logger.info("Metadata filtered by data rule(s): %s", ", ".join(applied_rules))
         return
     if applied_rules:
         metadata["applied_rule_ids"] = applied_rules
-    await dispatch_rds_metadata(metadata)
+
     destinations = [
         item for item in list_outputs(include_secrets=True)
         if item["enabled"] and str(item.get("station_id") or "*") in {"*", station_key}
     ]
-    if not destinations:
-        return
-    # Retain the newest metadata for each destination during its own cooldown.
     for destination in destinations:
+        # Preserve the newest event during an explicitly configured cooldown.
         pending_output_metadata[str(destination["id"])] = dict(metadata)
+
+    # RDS is still managed exclusively through RDS Outputs, but slow encoder
+    # I/O no longer blocks general metadata outputs.
+    _schedule_background_dispatch(
+        dispatch_rds_metadata(dict(metadata)),
+        f"radio-metadata-rds-{station_key or 'unknown'}",
+    )
+
+    # Warm the artwork cache in the background. Its network latency does not
+    # delay this song-change event or create a duplicate now-playing push.
+    artwork_settings = get_application_settings()
+    station_artwork = get_station_artwork_settings(station_key) if station_key else {}
+    fallback_url = station_artwork.get("fallback_url") or artwork_settings.get("artwork_fallback_url", "")
+    provider_order = station_artwork.get("provider_order") or artwork_settings.get("artwork_provider_order", ["itunes", "deezer"])
+    _schedule_background_dispatch(
+        lookup_artwork(dict(metadata), fallback_url=fallback_url, provider_order=provider_order),
+        f"radio-metadata-artwork-{station_key or 'unknown'}",
+    )
+
+    # Trigger an immediate flush attempt. Each destination's own push interval
+    # remains authoritative; the poller retries queued items when they become due.
+    if destinations:
+        _schedule_background_dispatch(
+            flush_pending_output_metadata(),
+            f"radio-metadata-output-flush-{station_key or 'unknown'}",
+        )
+
 
 
 async def flush_pending_output_metadata() -> None:
@@ -5521,6 +5563,11 @@ async def lifespan(_: FastAPI):
     myriadocp_tcp_task = asyncio.create_task(myriadocp_tcp_listener_loop(), name="radio-metadata-myriadocp-tcp-xml")
     westwoodone_task = asyncio.create_task(westwoodone_listener_loop(), name="radio-metadata-westwoodone-udp")
     yield
+    for task in list(background_dispatch_tasks):
+        task.cancel()
+    if background_dispatch_tasks:
+        await asyncio.gather(*background_dispatch_tasks, return_exceptions=True)
+    background_dispatch_tasks.clear()
     westwoodone_task.cancel()
     with suppress(asyncio.CancelledError):
         await westwoodone_task
