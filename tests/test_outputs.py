@@ -286,7 +286,7 @@ class StationDirectoryOutputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.url,"https://api.radio.net/info/v2/pushmetadata/playingsong")
         self.assertEqual(client.params,{"broadcast":"station","artist":"Test Artist","title":"Test Track","apikey":"private-key","album":"Test Album"})
 
-    async def test_radioreg_posts_bearer_token_and_track_json(self):
+    async def test_radioreg_posts_configured_webhook_with_api_key_and_cover_art(self):
         class Response:
             status_code=200
             is_success=True
@@ -298,12 +298,38 @@ class StationDirectoryOutputTests(unittest.IsolatedAsyncioTestCase):
         client=Client()
         with patch("app.outputs.httpx.AsyncClient",return_value=client):
             result=await deliver_output({"output_type":"radioreg_net","transport":"http",
-                "radioreg_stream_id":"stream-uuid","radioreg_org_token":"private-token"},
-                {"artist":"Test Artist","title":"Test Track"})
+                "radioreg_webhook_url":"https://api.radioreg.net/stream/update/stream-uuid",
+                "radioreg_org_token":"private-token","radioreg_send_cover_art":True},
+                {"artist":"Test Artist","title":"Test Track","next_artist":"Next Artist",
+                 "next_title":"Next Track","duration":180,"played_at":"2026-12-16T03:00:00Z",
+                 "art":"https://cdn.example/current.jpg","next_art":"https://cdn.example/next.jpg"})
         self.assertTrue(result["success"],result["message"])
         self.assertEqual(client.url,"https://api.radioreg.net/stream/update/stream-uuid")
-        self.assertEqual(client.kwargs["json"],{"artist":"Test Artist","title":"Test Track"})
-        self.assertEqual(client.kwargs["headers"]["Authorization"],"Bearer private-token")
+        self.assertEqual(client.kwargs["json"],{"title":"Test Track","artist":"Test Artist",
+            "nextTitle":"Next Track","nextArtist":"Next Artist","songDuration":180,
+            "songStartedAt":"2026-12-16T03:00:00Z","art":"https://cdn.example/current.jpg",
+            "nextArt":"https://cdn.example/next.jpg"})
+        self.assertEqual(client.kwargs["headers"]["X-API-KEY"],"private-token")
+
+    async def test_radioreg_can_disable_cover_art(self):
+        class Response:
+            status_code=200
+            is_success=True
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self,*args): return False
+            async def post(self,url,**kwargs): self.url,self.kwargs=url,kwargs;return Response()
+        client=Client()
+        with patch("app.outputs.httpx.AsyncClient",return_value=client):
+            result=await deliver_output({"output_type":"radioreg_net","transport":"http",
+                "radioreg_webhook_url":"https://api.radioreg.net/stream/update/stream-uuid",
+                "radioreg_org_token":"private-token","radioreg_send_cover_art":False},
+                {"artist":"Test Artist","title":"Test Track","art":"https://cdn.example/current.jpg"})
+        self.assertTrue(result["success"],result["message"])
+        self.assertNotIn("art",client.kwargs["json"])
+        self.assertNotIn("nextArt",client.kwargs["json"])
+        self.assertEqual(client.kwargs["headers"]["X-API-KEY"],"private-token")
 
     async def test_getmeradio_sends_song_update_parameters(self):
         class Response:
