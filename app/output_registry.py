@@ -42,6 +42,7 @@ _GENERAL_PROFILES = (
     ("generic_webhook", "Generic Web Hook", "http", "generic"),
     ("send_email", "Send E-mail", "smtp", "implemented"),
     ("telegram_chat_message", "Telegram Chat Message", "telegram", "implemented"),
+    ("groupme_chat_message", "GroupMe Chat Message", "groupme", "implemented"),
     ("http_get_post", "HTTP GET & POST Endpoints", "http", "generic"),
     ("icecast", "Icecast", "icecast", "generic"),
     ("iono_fm", "Iono.fm", "http", "implemented"),
