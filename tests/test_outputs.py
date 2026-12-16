@@ -92,7 +92,7 @@ class SocialMediaOutputTests(unittest.IsolatedAsyncioTestCase):
                 "mastodon_access_token": "private-token",
                 "mastodon_visibility": "unlisted",
                 "mastodon_message_template": "Now Playing: {artist} - {title}",
-            }, {"artist": "Test Artist", "title": "Test Track"})
+            }, {"artist": "Test Artist", "title": "Test Track", "artwork_url": "https://example.invalid/cover.png", "station": "91.3 Ayclt FM", "played_at": "2026-12-15T20:00:00Z"})
         self.assertTrue(result["success"], result["message"])
         self.assertEqual(client.url, "https://mastodon.social/api/v1/statuses")
         self.assertEqual(client.kwargs["data"], {"status": "Now Playing: Test Artist - Test Track", "visibility": "unlisted"})
@@ -292,7 +292,16 @@ class DiscordWebhookOutputTests(unittest.IsolatedAsyncioTestCase):
             }, {"artist": "Test Artist", "title": "Test Track"})
         self.assertTrue(result["success"], result["message"])
         self.assertEqual(client.url, "https://discord.com/api/webhooks/123/token")
-        self.assertEqual(json.loads(client.body), {"content": "Now Playing: Test Artist - Test Track"})
+        payload = json.loads(client.body)
+        self.assertEqual(payload["content"], "Now playing on 91.3 Ayclt FM:")
+        self.assertEqual(payload["allowed_mentions"], {"parse": []})
+        embed = payload["embeds"][0]
+        self.assertEqual(embed["title"], "Test Track")
+        self.assertEqual(embed["description"], "Test Artist")
+        self.assertEqual(embed["color"], 5793266)
+        self.assertEqual(embed["footer"]["text"], "La Marque Texas #1 Hit Music Station")
+        self.assertEqual(embed["thumbnail"]["url"], "https://example.invalid/cover.png")
+        self.assertEqual(embed["timestamp"], "2026-12-15T20:00:00Z")
         self.assertEqual(client.headers["Content-Type"], "application/json")
 
 class GroupMeChatMessageOutputTests(unittest.IsolatedAsyncioTestCase):
