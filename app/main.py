@@ -1031,6 +1031,12 @@ class OutputCreate(BaseModel):
     bluesky_handle: str = Field(default="", max_length=300)
     bluesky_app_password: str = Field(default="", max_length=2048)
     bluesky_message_template: str = Field(default="Now Playing: {artist} - {title}", max_length=300)
+    radiode_broadcast: str = Field(default="", max_length=120)
+    radiode_api_key: str = Field(default="", max_length=2048)
+    radioreg_stream_id: str = Field(default="", max_length=120)
+    radioreg_org_token: str = Field(default="", max_length=2048)
+    getmeradio_station_id: str = Field(default="", max_length=20)
+    getmeradio_token: str = Field(default="", max_length=2048)
     smtp_from: str = Field(default="", max_length=320)
     smtp_to: str = Field(default="", max_length=2000)
     smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
@@ -1094,6 +1100,14 @@ class OutputCreate(BaseModel):
             parsed = urlsplit(self.bluesky_pds_url.strip())
             if self.transport != "http" or parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
                 raise ValueError("Bluesky requires a secure HTTPS PDS origin, such as https://bsky.social.")
+        if self.output_type in {"radiode", "radioreg_net", "getmeradio"} and self.transport != "http":
+            raise ValueError("Station directory outputs require the HTTP transport.")
+        if self.output_type == "radiode" and self.radiode_broadcast.strip() and not re.fullmatch(r"[A-Za-z0-9-]{1,120}", self.radiode_broadcast.strip()):
+            raise ValueError("Enter the Radio.de broadcast subdomain only.")
+        if self.output_type == "radioreg_net" and self.radioreg_stream_id.strip() and not re.fullmatch(r"[A-Za-z0-9-]{1,120}", self.radioreg_stream_id.strip()):
+            raise ValueError("Enter the RadioReg stream UUID or ID.")
+        if self.output_type == "getmeradio" and self.getmeradio_station_id.strip() and not re.fullmatch(r"[0-9]{3,5}", self.getmeradio_station_id.strip()):
+            raise ValueError("GetMeRadio station ID must be a 3–5 digit number.")
         if self.output_type == "tunein_radio":
             if self.transport != "http":
                 raise ValueError("TuneIn Radio requires the HTTP transport.")
@@ -1192,7 +1206,7 @@ class OutputCreate(BaseModel):
                 raise ValueError("Enter the Omnia.9 metadata parameter URL without credentials, query parameters, or a fragment.")
             if not re.search(r"/parameter/stream[1-3]/strm_new/metadata_strm/?$", parsed_omnia.path):
                 raise ValueError("Omnia.9 URL must end with /parameter/stream1/strm_new/metadata_strm (use stream2 or stream3 when appropriate).")
-        if self.transport in {"http", "icecast", "shoutcast"} and self.output_type not in {"tunein_radio", "iono_fm", "aiir_cms", "radioplayer", "spinitron", "omnia9_streaming", "mastodon_post", "bluesky_post"}:
+        if self.transport in {"http", "icecast", "shoutcast"} and self.output_type not in {"tunein_radio", "iono_fm", "aiir_cms", "radioplayer", "spinitron", "omnia9_streaming", "mastodon_post", "bluesky_post", "radiode", "radioreg_net", "getmeradio"}:
             parsed = urlsplit(self.url)
             if parsed.scheme not in {"http", "https"} or not parsed.hostname:
                 raise ValueError("HTTP and streaming-server URLs must be absolute HTTP or HTTPS URLs.")
@@ -1258,6 +1272,12 @@ def output_payload(item: OutputCreate, output_id: str | None = None) -> dict[str
         "bluesky_handle": item.bluesky_handle.strip(),
         "bluesky_app_password": item.bluesky_app_password,
         "bluesky_message_template": item.bluesky_message_template,
+        "radiode_broadcast": item.radiode_broadcast.strip(),
+        "radiode_api_key": item.radiode_api_key,
+        "radioreg_stream_id": item.radioreg_stream_id.strip(),
+        "radioreg_org_token": item.radioreg_org_token,
+        "getmeradio_station_id": item.getmeradio_station_id.strip(),
+        "getmeradio_token": item.getmeradio_token,
         "port": item.port, "append_newline": item.append_newline,
         "server_username": item.server_username.strip(), "server_password": item.server_password,
         "pathfinder_slot": item.pathfinder_slot.strip(), "pathfinder_tls": item.pathfinder_tls,
@@ -7420,6 +7440,12 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
             raise HTTPException(status_code=422, detail="A Bluesky account handle is required.")
         if not item.bluesky_app_password.strip():
             raise HTTPException(status_code=422, detail="A Bluesky app password is required.")
+    if item.output_type == "radiode" and (not item.radiode_broadcast.strip() or not item.radiode_api_key.strip()):
+        raise HTTPException(status_code=422, detail="Radio.de requires the broadcast subdomain and API key issued by Radio.de.")
+    if item.output_type == "radioreg_net" and (not item.radioreg_stream_id.strip() or not item.radioreg_org_token.strip()):
+        raise HTTPException(status_code=422, detail="RadioReg.net requires the stream ID and organization API token.")
+    if item.output_type == "getmeradio" and (not item.getmeradio_station_id.strip() or not item.getmeradio_token.strip()):
+        raise HTTPException(status_code=422, detail="GetMeRadio requires the station ID and API token.")
     if item.output_type == "send_email" and item.smtp_username.strip() and not item.smtp_password:
         raise HTTPException(status_code=422, detail="An SMTP password is required when SMTP authentication is enabled.")
     if item.output_type == "send_email" and not item.smtp_username.strip() and item.smtp_password:
@@ -7457,6 +7483,18 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
     saved["mastodon_access_token_configured"] = bool(payload.get("mastodon_access_token"))
     saved.pop("bluesky_app_password", None)
     saved["bluesky_app_password_configured"] = bool(payload.get("bluesky_app_password"))
+    saved.pop("radiode_api_key", None)
+    saved["radiode_api_key_configured"] = bool(payload.get("radiode_api_key"))
+    saved.pop("radioreg_org_token", None)
+    saved["radioreg_org_token_configured"] = bool(payload.get("radioreg_org_token"))
+    saved.pop("getmeradio_token", None)
+    saved["getmeradio_token_configured"] = bool(payload.get("getmeradio_token"))
+    saved.pop("radiode_api_key", None)
+    saved["radiode_api_key_configured"] = bool(payload.get("radiode_api_key"))
+    saved.pop("radioreg_org_token", None)
+    saved["radioreg_org_token_configured"] = bool(payload.get("radioreg_org_token"))
+    saved.pop("getmeradio_token", None)
+    saved["getmeradio_token_configured"] = bool(payload.get("getmeradio_token"))
     saved.pop("ftp_password", None)
     saved["ftp_password_configured"] = bool(payload.get("ftp_password"))
     saved.pop("wordpress_station_key", None)
@@ -7506,6 +7544,18 @@ async def update_output(output_id: str, item: OutputCreate) -> dict[str, Any]:
         payload["bluesky_app_password"] = payload.get("bluesky_app_password") or existing.get("bluesky_app_password", "")
         if not payload["bluesky_app_password"]:
             raise HTTPException(status_code=422, detail="A Bluesky app password is required.")
+    if item.output_type == "radiode":
+        payload["radiode_api_key"] = payload.get("radiode_api_key") or existing.get("radiode_api_key", "")
+        if not item.radiode_broadcast.strip() or not payload["radiode_api_key"]:
+            raise HTTPException(status_code=422, detail="Radio.de requires the broadcast subdomain and API key.")
+    if item.output_type == "radioreg_net":
+        payload["radioreg_org_token"] = payload.get("radioreg_org_token") or existing.get("radioreg_org_token", "")
+        if not item.radioreg_stream_id.strip() or not payload["radioreg_org_token"]:
+            raise HTTPException(status_code=422, detail="RadioReg.net requires the stream ID and organization API token.")
+    if item.output_type == "getmeradio":
+        payload["getmeradio_token"] = payload.get("getmeradio_token") or existing.get("getmeradio_token", "")
+        if not item.getmeradio_station_id.strip() or not payload["getmeradio_token"]:
+            raise HTTPException(status_code=422, detail="GetMeRadio requires the station ID and API token.")
     if item.output_type == "telegram_chat_message":
         payload["telegram_bot_token"] = payload.get("telegram_bot_token") or existing.get("telegram_bot_token", "")
         if not payload["telegram_bot_token"]:
