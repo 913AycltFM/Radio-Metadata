@@ -918,30 +918,32 @@ async def deliver_radiode(destination: dict[str, Any], metadata: dict[str, Any])
 
 
 async def deliver_radioreg_net(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
-    """Send current-song metadata to the configured RadioReg webhook URL."""
+    """Send current and next-song metadata to the configured RadioReg webhook."""
     webhook_url = str(destination.get("radioreg_webhook_url") or "").strip()
-    token = str(destination.get("radioreg_org_token") or "").strip()
+    api_key = str(destination.get("radioreg_org_token") or "").strip()
     artist = str(metadata.get("artist") or "").strip()
     title = str(metadata.get("title") or "").strip()
-    if not webhook_url or not token:
+    if not webhook_url or not api_key:
         return {"success": False, "status_code": None, "message": "RadioReg webhook URL and organization API key are required."}
     if not artist or not title:
         return {"success": False, "status_code": None, "message": "RadioReg requires both artist and title; no request was sent."}
-    payload = {"artist": artist, "title": title}
+    payload = {
+        "title": title,
+        "artist": artist,
+        "nextTitle": str(metadata.get("next_title") or ""),
+        "nextArtist": str(metadata.get("next_artist") or ""),
+        "songDuration": metadata.get("duration"),
+        "songStartedAt": metadata.get("played_at"),
+    }
     if destination.get("radioreg_send_cover_art", True):
-        current_art = str(metadata.get("artwork_url") or metadata.get("art") or metadata.get("image_url") or "").strip()
-        next_song = metadata.get("next_song") if isinstance(metadata.get("next_song"), dict) else {}
-        next_art = str(next_song.get("artwork_url") or next_song.get("art") or next_song.get("image_url") or "").strip()
-        if current_art:
-            payload["artwork_url"] = current_art
-        if next_art:
-            payload["next_artwork_url"] = next_art
+        payload["art"] = str(metadata.get("art") or metadata.get("artwork_url") or "")
+        payload["nextArt"] = str(metadata.get("next_art") or metadata.get("next_artwork_url") or "")
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
             response = await client.post(
                 webhook_url,
                 json=payload,
-                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                headers={"X-API-KEY": api_key, "Accept": "application/json", "Content-Type": "application/json"},
             )
         if response.is_success:
             return {"success": True, "status_code": response.status_code, "message": "RadioReg accepted the webhook metadata update."}
