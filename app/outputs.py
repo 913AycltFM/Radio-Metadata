@@ -821,6 +821,36 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
             ),
         }
     transport = str(destination.get("transport") or "http").lower()
+    if transport == "telegram":
+        if profile_id != "telegram_chat_message":
+            return {"success": False, "status_code": None, "message": "Telegram transport is reserved for the Telegram Chat Message output profile."}
+        token = str(destination.get("telegram_bot_token") or "").strip()
+        chat_id = str(destination.get("telegram_chat_id") or "").strip()
+        if not token or not chat_id:
+            return {"success": False, "status_code": None, "message": "Telegram requires a bot token and destination chat ID."}
+        message_text = render_template(str(destination.get("telegram_message_template") or "Now Playing: {artist} - {title}"), metadata)
+        if not message_text.strip() or len(message_text) > 4096:
+            return {"success": False, "status_code": None, "message": "Telegram message must contain text and be no longer than 4,096 characters."}
+        body = {"chat_id": chat_id, "text": message_text, "disable_notification": bool(destination.get("telegram_disable_notification", False))}
+        parse_mode = str(destination.get("telegram_parse_mode") or "none")
+        if parse_mode != "none":
+            body["parse_mode"] = parse_mode
+        endpoint = f"https://api.telegram.org/bot{token}/sendMessage"
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=5.0), follow_redirects=False) as client:
+                response = await client.post(endpoint, json=body)
+            try:
+                result_data = response.json()
+            except (ValueError, TypeError):
+                result_data = {}
+            if response.is_success and isinstance(result_data, dict) and result_data.get("ok") is True:
+                return {"success": True, "status_code": response.status_code, "message": "Telegram accepted the now-playing message."}
+            description = str(result_data.get("description") or "").strip() if isinstance(result_data, dict) else ""
+            safe_description = description.replace(token, "[redacted]")[:250]
+            detail = f": {safe_description}" if safe_description else "."
+            return {"success": False, "status_code": response.status_code, "message": "Telegram did not accept the message" + detail}
+        except (httpx.HTTPError, asyncio.TimeoutError):
+            return {"success": False, "status_code": None, "message": "Telegram Bot API request failed or timed out. Check the bot token, network connection, and chat ID."}
     if transport == "smtp":
         if profile_id != "send_email":
             return {"success": False, "status_code": None, "message": "SMTP transport is reserved for the Send E-mail output profile."}
