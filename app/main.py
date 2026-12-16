@@ -1087,14 +1087,12 @@ class OutputCreate(BaseModel):
             parsed = urlsplit(self.mastodon_instance_url.strip())
             if self.transport != "http" or parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
                 raise ValueError("Mastodon requires an HTTPS instance origin, such as https://mastodon.social.")
-            if not self.mastodon_access_token.strip():
-                raise ValueError("Mastodon requires an access token with write:statuses permission.")
         if self.output_type == "bluesky_post":
             parsed = urlsplit(self.bluesky_pds_url.strip())
             if self.transport != "http" or parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
                 raise ValueError("Bluesky requires a secure HTTPS PDS origin, such as https://bsky.social.")
-            if not self.bluesky_handle.strip() or not self.bluesky_app_password.strip():
-                raise ValueError("Bluesky requires an account handle and an app password.")
+            if not self.bluesky_handle.strip():
+                raise ValueError("Bluesky requires an account handle.")
         if self.output_type == "tunein_radio":
             if self.transport != "http":
                 raise ValueError("TuneIn Radio requires the HTTP transport.")
