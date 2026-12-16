@@ -1174,6 +1174,37 @@ async def deliver_output(destination: dict[str, Any], metadata: dict[str, Any]) 
         return await deliver_odr_padenc(destination, metadata)
     body_template = destination.get("payload_template") or DEFAULT_TEMPLATE
     content_type = destination.get("content_type") or "application/json"
+    if destination.get("output_type") == "discord_webhook":
+        artist = str(metadata.get("artist") or "").strip()
+        title = str(metadata.get("title") or "").strip()
+        album = str(metadata.get("album") or "").strip()
+        artwork = str(metadata.get("artwork_url") or metadata.get("art") or "").strip()
+        station = str(metadata.get("station") or metadata.get("station_name") or metadata.get("name") or "91.3 Ayclt FM").strip()
+        footer = str(metadata.get("station_slogan") or metadata.get("slogan") or "La Marque Texas #1 Hit Music Station").strip()
+        played_value = metadata.get("played_at") or metadata.get("received_at")
+        try:
+            played_at = datetime.fromisoformat(str(played_value).replace("Z", "+00:00")) if played_value else datetime.now(timezone.utc)
+            if played_at.tzinfo is None:
+                played_at = played_at.replace(tzinfo=timezone.utc)
+            timestamp = played_at.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        except (TypeError, ValueError):
+            timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        embed = {
+            "title": title[:256] or "Now Playing",
+            "description": artist[:4096] or (album[:4096] if album else ""),
+            "color": 5793266,
+            "footer": {"text": footer[:2048]},
+            "timestamp": timestamp,
+        }
+        if artwork.startswith(("https://", "http://")):
+            embed["thumbnail"] = {"url": artwork[:2048]}
+        if album:
+            embed["fields"] = [{"name": "Album", "value": album[:1024], "inline": True}]
+        body = json.dumps({
+            "content": f"Now playing on {station}:",
+            "embeds": [embed],
+            "allowed_mentions": {"parse": []},
+        }, ensure_ascii=False)
     if destination.get("output_type") == "track_history_xml_html":
         export_format = str(destination.get("history_format") or content_type).lower()
         export_format = "xml" if export_format in {"application/xml", "text/xml", "xml"} else "html" if export_format in {"text/html", "html"} else ""
