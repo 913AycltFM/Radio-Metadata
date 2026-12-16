@@ -47,6 +47,8 @@ _GENERAL_PROFILES = (
     ("radiode", "Radio.de Metadata Push", "http", "implemented"),
     ("radioreg_net", "RadioReg.net", "http", "implemented"),
     ("getmeradio", "GetMeRadio", "http", "implemented"),
+    ("google_analytics_4", "Google Analytics 4 (Song Change Events)", "http", "implemented"),
+    ("matomo_analytics", "Matomo Analytics (Song Change Events)", "http", "implemented"),
     ("bluesky_post", "Bluesky Post", "http", "implemented"),
     ("http_get_post", "HTTP GET & POST Endpoints", "http", "generic"),
     ("icecast", "Icecast", "icecast", "generic"),
