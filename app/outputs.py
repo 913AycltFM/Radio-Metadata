@@ -350,10 +350,27 @@ async def deliver_tunein_radio(destination: dict[str, Any], metadata: dict[str, 
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0), follow_redirects=False) as client:
             response = await client.get("http://air.radiotime.com/Playing.ashx", params=params)
+        # Keep the vendor's response body in the output log: HTTP 200 only proves
+        # that the AIR endpoint replied, not that the track is already visible in TuneIn.
+        response_text = re.sub(r"[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]", " ", str(response.text or ""))
+        response_text = re.sub(r"\\s+", " ", response_text).strip()
+        if partner_key:
+            response_text = response_text.replace(partner_key, "[redacted]")
+        response_detail = f" AIR response: {response_text[:250]}" if response_text else " AIR response body was empty."
+        if response.status_code == 200:
+            message = (
+                "TuneIn AIR returned HTTP 200. The endpoint responded, but this does not verify "
+                "that the track is visible in TuneIn." + response_detail
+            )
+        else:
+            message = (
+                f"TuneIn AIR returned HTTP {response.status_code}. Check the station ID and "
+                "TuneIn-issued credentials." + response_detail
+            )
         return {
             "success": response.status_code == 200,
             "status_code": response.status_code,
-            "message": "TuneIn AIR accepted the now-playing update." if response.status_code == 200 else f"TuneIn AIR returned HTTP {response.status_code}. Check the station ID and TuneIn-issued credentials.",
+            "message": message[:500],
         }
     except httpx.HTTPError as exc:
         return {"success": False, "status_code": None, "message": "TuneIn AIR request failed due to a network or HTTP transport error."}
