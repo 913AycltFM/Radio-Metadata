@@ -1259,6 +1259,8 @@ class OutputDatabaseTests(unittest.TestCase):
 
     def test_directory_api_credentials_are_persisted_but_redacted(self):
         for profile, secret_field, secret_value, fields in (
+            ("mastodon_post", "mastodon_access_token", "mastodon-secret", {"mastodon_instance_url": "https://mastodon.social"}),
+            ("bluesky_post", "bluesky_app_password", "bluesky-secret", {"bluesky_handle": "station.bsky.social"}),
             ("radiode", "radiode_api_key", "radio-de-secret", {"radiode_broadcast": "station"}),
             ("radioreg_net", "radioreg_org_token", "radioreg-secret", {"radioreg_stream_id": "stream-uuid"}),
             ("getmeradio", "getmeradio_token", "getmeradio-secret", {"getmeradio_station_id": "12345"}),
