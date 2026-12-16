@@ -38,6 +38,7 @@ _GENERAL_PROFILES = (
     ("dts_autostage", "DTS AutoStage", "http", "planned"),
     ("fraunhofer_dab_drm", "Fraunhofer DAB/DRM ContentServer", "http", "planned"),
     ("futuri_streaming", "Futuri Streaming", "http", "planned"),
+    ("generic_webhook", "Generic Web Hook", "http", "generic"),
     ("http_get_post", "HTTP GET & POST Endpoints", "http", "generic"),
     ("icecast", "Icecast", "icecast", "generic"),
     ("iono_fm", "Iono.fm", "http", "implemented"),
