@@ -98,6 +98,67 @@ class DiscordWebhookOutputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(client.body), {"content": "Now Playing: Test Artist - Test Track"})
         self.assertEqual(client.headers["Content-Type"], "application/json")
 
+class TelegramChatMessageOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_telegram_posts_message_to_bot_api_and_checks_ok_flag(self):
+        class Response:
+            status_code = 200
+            is_success = True
+            def json(self):
+                return {"ok": True, "result": {"message_id": 123}}
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs):
+                self.url = url
+                self.body = kwargs["json"]
+                return Response()
+        client = Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result = await deliver_output({
+                "output_type": "telegram_chat_message", "transport": "telegram",
+                "telegram_bot_token": "123456:abcdefghijklmnopqrstuvwxyzABCDE",
+                "telegram_chat_id": "@station_channel", "telegram_parse_mode": "HTML",
+                "telegram_disable_notification": True,
+                "telegram_message_template": "Now Playing: {artist} - {title}",
+            }, {"artist": "Test Artist", "title": "Test Track"})
+        self.assertTrue(result["success"], result["message"])
+        self.assertEqual(client.url, "https://api.telegram.org/bot123456:abcdefghijklmnopqrstuvwxyzABCDE/sendMessage")
+        self.assertEqual(client.body, {
+            "chat_id": "@station_channel", "text": "Now Playing: Test Artist - Test Track",
+            "parse_mode": "HTML", "disable_notification": True,
+        })
+
+    async def test_telegram_http_200_with_api_ok_false_is_failure(self):
+        class Response:
+            status_code = 200
+            is_success = True
+            def json(self): return {"ok": False, "description": "chat not found"}
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs): return Response()
+        with patch("app.outputs.httpx.AsyncClient", return_value=Client()):
+            result = await deliver_output({
+                "output_type": "telegram_chat_message", "transport": "telegram",
+                "telegram_bot_token": "123456:abcdefghijklmnopqrstuvwxyzABCDE",
+                "telegram_chat_id": "invalid",
+            }, {"artist": "A", "title": "B"})
+        self.assertFalse(result["success"])
+        self.assertIn("chat not found", result["message"])
+
+    def test_telegram_profile_requires_bot_token_and_chat_id(self):
+        with self.assertRaisesRegex(ValueError, "bot token and destination chat ID"):
+            OutputCreate(name="Telegram", output_type="telegram_chat_message", transport="telegram")
+        item = OutputCreate(
+            name="Telegram", output_type="telegram_chat_message", transport="telegram",
+            telegram_bot_token="123456:abcdefghijklmnopqrstuvwxyzABCDE",
+            telegram_chat_id="@station_channel",
+        )
+        self.assertEqual(item.telegram_parse_mode, "none")
+
+
 class GenericWebhookOutputTests(unittest.IsolatedAsyncioTestCase):
     async def test_generic_webhook_posts_configured_json_payload(self):
         class Response:
@@ -1294,7 +1355,7 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
 
     def test_all_master_output_profiles_are_accepted(self):
         from app.main import OUTPUT_PROFILE_TYPES
-        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 49)
+        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 50)
         for profile in OUTPUT_PROFILE_TYPES:
             with self.subTest(profile=profile):
                 if profile == "npr_composer_playlist":
