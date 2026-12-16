@@ -1554,6 +1554,12 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
                     item = OutputCreate(name="Profile test", output_type=profile, transport="tcp",
                         host="127.0.0.1", port=9602, server_username="metadata",
                         server_password="secret", pathfinder_slot="NowPlaying", pathfinder_tls=True)
+                elif profile == "mastodon_post":
+                    item = OutputCreate(name="Profile test", output_type=profile, transport="http",
+                        mastodon_instance_url="https://mastodon.social", mastodon_access_token="token")
+                elif profile == "bluesky_post":
+                    item = OutputCreate(name="Profile test", output_type=profile, transport="http",
+                        bluesky_handle="station.bsky.social", bluesky_app_password="app-password")
                 elif profile == "groupme_chat_message":
                     item = OutputCreate(
                         name="Profile test", output_type=profile, transport="groupme",
