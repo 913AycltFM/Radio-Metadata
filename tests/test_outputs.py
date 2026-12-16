@@ -40,6 +40,41 @@ class DiscordOutputPersistenceTests(unittest.TestCase):
         self.assertFalse(payload["discord_include_timestamp"])
 
 
+class OutputPushIntervalTests(unittest.TestCase):
+    def test_output_push_interval_defaults_to_one_second_and_is_returned(self):
+        item = OutputCreate(
+            name="Interval Default",
+            output_type="custom_http",
+            transport="http",
+            url="https://example.com/metadata",
+        )
+        self.assertEqual(item.push_interval_seconds, 1)
+        self.assertEqual(output_payload(item)["push_interval_seconds"], 1)
+
+    def test_output_push_interval_accepts_maximum_of_300_seconds(self):
+        item = OutputCreate(
+            name="Interval Maximum",
+            output_type="custom_http",
+            transport="http",
+            url="https://example.com/metadata",
+            push_interval_seconds=300,
+        )
+        self.assertEqual(output_payload(item)["push_interval_seconds"], 300)
+
+    def test_output_push_interval_rejects_values_outside_one_to_300_seconds(self):
+        from pydantic import ValidationError
+
+        for interval in (0, 301):
+            with self.subTest(interval=interval), self.assertRaises(ValidationError):
+                OutputCreate(
+                    name="Invalid Interval",
+                    output_type="custom_http",
+                    transport="http",
+                    url="https://example.com/metadata",
+                    push_interval_seconds=interval,
+                )
+
+
 class PlannedOutputProfileTests(unittest.IsolatedAsyncioTestCase):
     async def test_planned_vendor_profile_fails_closed_without_http_request(self):
         with patch("app.outputs.httpx.AsyncClient") as client:
