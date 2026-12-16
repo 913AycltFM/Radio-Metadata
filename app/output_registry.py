@@ -41,6 +41,7 @@ _GENERAL_PROFILES = (
     ("discord_webhook", "Discord Webhook", "http", "generic"),
     ("generic_webhook", "Generic Web Hook", "http", "generic"),
     ("send_email", "Send E-mail", "smtp", "implemented"),
+    ("telegram_chat_message", "Telegram Chat Message", "telegram", "implemented"),
     ("http_get_post", "HTTP GET & POST Endpoints", "http", "generic"),
     ("icecast", "Icecast", "icecast", "generic"),
     ("iono_fm", "Iono.fm", "http", "implemented"),
