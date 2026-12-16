@@ -352,8 +352,8 @@ async def deliver_tunein_radio(destination: dict[str, Any], metadata: dict[str, 
             response = await client.get("http://air.radiotime.com/Playing.ashx", params=params)
         # Keep the vendor's response body in the output log: HTTP 200 only proves
         # that the AIR endpoint replied, not that the track is already visible in TuneIn.
-        response_text = re.sub(r"[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]", " ", str(response.text or ""))
-        response_text = re.sub(r"\\s+", " ", response_text).strip()
+        response_text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", str(response.text or ""))
+        response_text = re.sub(r"\s+", " ", response_text).strip()
         if partner_key:
             response_text = response_text.replace(partner_key, "[redacted]")
         response_detail = f" AIR response: {response_text[:250]}" if response_text else " AIR response body was empty."
