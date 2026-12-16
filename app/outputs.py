@@ -890,11 +890,88 @@ async def deliver_bluesky_post(destination: dict[str, Any], metadata: dict[str, 
         return {"success": False, "status_code": None, "message": "Bluesky request failed due to a network or HTTP transport error."}
 
 
+async def deliver_radiode(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    """Push current artist/title to Radio.de's broadcaster Metadata Push API."""
+    broadcast = str(destination.get("radiode_broadcast") or "").strip()
+    api_key = str(destination.get("radiode_api_key") or "").strip()
+    artist = str(metadata.get("artist") or "").strip()
+    title = str(metadata.get("title") or "").strip()
+    if not broadcast or not api_key:
+        return {"success": False, "status_code": None, "message": "Radio.de broadcast subdomain and API key are required."}
+    if not artist or not title:
+        return {"success": False, "status_code": None, "message": "Radio.de requires both artist and title; no request was sent."}
+    params = {"broadcast": broadcast, "artist": artist, "title": title, "apikey": api_key}
+    album = str(metadata.get("album") or "").strip()
+    if album:
+        params["album"] = album
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
+            response = await client.get("https://api.radio.net/info/v2/pushmetadata/playingsong", params=params)
+        if not response.is_success:
+            return {"success": False, "status_code": response.status_code, "message": f"Radio.de metadata push failed (HTTP {response.status_code}). Check the broadcast subdomain and API key."}
+        body = str(response.text or "").strip()
+        if body and re.search(r'"?errorCode"?\\s*[:=]\\s*["\']?(?!0\\b)[1-9][0-9]*', body, re.IGNORECASE):
+            return {"success": False, "status_code": response.status_code, "message": "Radio.de returned a non-zero error code; check the broadcast and API key."}
+        return {"success": True, "status_code": response.status_code, "message": "Radio.de metadata endpoint accepted the request. Confirm visibility in the directory."}
+    except httpx.HTTPError:
+        return {"success": False, "status_code": None, "message": "Radio.de request failed due to a network or HTTP transport error."}
+
+
+async def deliver_radioreg_net(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    """Push now-playing metadata to a RadioReg stream using its organization token."""
+    stream_id = str(destination.get("radioreg_stream_id") or "").strip()
+    token = str(destination.get("radioreg_org_token") or "").strip()
+    artist = str(metadata.get("artist") or "").strip()
+    title = str(metadata.get("title") or "").strip()
+    if not stream_id or not token:
+        return {"success": False, "status_code": None, "message": "RadioReg stream ID and organization API token are required."}
+    if not artist or not title:
+        return {"success": False, "status_code": None, "message": "RadioReg requires both artist and title; no request was sent."}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
+            response = await client.post(
+                "https://api.radioreg.net/stream/update/" + stream_id,
+                json={"artist": artist, "title": title},
+                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            )
+        if response.is_success:
+            return {"success": True, "status_code": response.status_code, "message": "RadioReg accepted the stream metadata update."}
+        return {"success": False, "status_code": response.status_code, "message": f"RadioReg metadata update failed (HTTP {response.status_code}). Check the stream ID and organization token."}
+    except httpx.HTTPError:
+        return {"success": False, "status_code": None, "message": "RadioReg request failed due to a network or HTTP transport error."}
+
+
+async def deliver_getmeradio(destination: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any]:
+    """Send song metadata to GetMeRadio's song_update API."""
+    station_id = str(destination.get("getmeradio_station_id") or "").strip()
+    token = str(destination.get("getmeradio_token") or "").strip()
+    artist = str(metadata.get("artist") or "").strip()
+    title = str(metadata.get("title") or "").strip()
+    if not station_id or not token:
+        return {"success": False, "status_code": None, "message": "GetMeRadio station ID and API token are required."}
+    if not artist or not title:
+        return {"success": False, "status_code": None, "message": "GetMeRadio requires both artist and title; no request was sent."}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
+            response = await client.get(
+                "https://services.getmeradio.com/api/song_update/",
+                params={"token": token, "station_id": station_id, "artist": artist, "title": title},
+            )
+        if response.is_success:
+            return {"success": True, "status_code": response.status_code, "message": "GetMeRadio song-update endpoint accepted the request. Confirm the station metadata source is set to API."}
+        return {"success": False, "status_code": response.status_code, "message": f"GetMeRadio metadata update failed (HTTP {response.status_code}). Check the station ID and API token."}
+    except httpx.HTTPError:
+        return {"success": False, "status_code": None, "message": "GetMeRadio request failed due to a network or HTTP transport error."}
+
+
 OUTPUT_ADAPTERS = OutputAdapterRegistry()
 for _profile_id, _handler in (
     ("tunein_radio", deliver_tunein_radio),
     ("mastodon_post", deliver_mastodon_post),
     ("bluesky_post", deliver_bluesky_post),
+    ("radiode", deliver_radiode),
+    ("radioreg_net", deliver_radioreg_net),
+    ("getmeradio", deliver_getmeradio),
     ("spinitron", deliver_spinitron),
     ("tundracast", deliver_tundracast),
     ("radioplayer", deliver_radioplayer),
