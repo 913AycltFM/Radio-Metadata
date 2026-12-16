@@ -1031,6 +1031,7 @@ class OutputCreate(BaseModel):
     bluesky_handle: str = Field(default="", max_length=300)
     bluesky_app_password: str = Field(default="", max_length=2048)
     bluesky_message_template: str = Field(default="Now Playing: {artist} - {title}", max_length=300)
+    bluesky_live_message_template: str = Field(default="🎵 Now Playing on {{ station.name }}: {{ now_playing.song.title }} by {{ now_playing.song.artist }}!\n🎙️ Your host, {{ live.streamer_name }}, is on the air!\nListen live: https://www.913aycltfm.com/", max_length=300)
     radiode_broadcast: str = Field(default="", max_length=120)
     radiode_api_key: str = Field(default="", max_length=2048)
     radioreg_webhook_url: str = Field(default="", max_length=2048)
