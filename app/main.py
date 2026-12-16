@@ -7395,6 +7395,8 @@ async def update_output(output_id: str, item: OutputCreate) -> dict[str, Any]:
     saved["smtp_password_configured"] = bool(payload.get("smtp_password"))
     saved.pop("telegram_bot_token", None)
     saved["telegram_bot_token_configured"] = bool(payload.get("telegram_bot_token"))
+    saved.pop("groupme_bot_id", None)
+    saved["groupme_bot_id_configured"] = bool(payload.get("groupme_bot_id"))
     saved.pop("wordpress_station_key", None)
     saved.pop("tunein_partner_key", None)
     saved["tunein_partner_key_configured"] = bool(payload.get("tunein_partner_key"))
