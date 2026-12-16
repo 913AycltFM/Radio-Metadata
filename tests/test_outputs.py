@@ -354,7 +354,7 @@ class StationDirectoryOutputTests(unittest.IsolatedAsyncioTestCase):
         with patch("app.outputs.httpx.AsyncClient",return_value=client):
             result=await deliver_output({"output_type":"radioreg_net","transport":"http",
                 "radioreg_webhook_url":"https://api.radioreg.net/stream/update/stream-uuid",
-                "radioreg_org_token":"private-token","radioreg_send_cover_art":False},
+                "radioreg_stream_id":"stream-uuid","radioreg_org_token":"private-token","radioreg_send_cover_art":False},
                 {"artist":"Test Artist","title":"Test Track","art":"https://cdn.example/current.jpg"})
         self.assertTrue(result["success"],result["message"])
         self.assertNotIn("art",client.kwargs["json"])
