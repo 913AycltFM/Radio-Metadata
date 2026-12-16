@@ -120,6 +120,59 @@ class GenericWebhookOutputTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("title=Test%20Track", client.url)
 
 
+
+class SendEmailOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_smtp_starttls_sends_rendered_message(self):
+        calls = []
+        class FakeSMTP:
+            def __init__(self, host, port, timeout): calls.append(("connect", host, port))
+            def ehlo(self): calls.append(("ehlo",))
+            def starttls(self): calls.append(("starttls",))
+            def login(self, user, password): calls.append(("login", user, password))
+            def send_message(self, message): calls.append(("send", message["To"], message["Subject"], message.get_content()))
+            def quit(self): calls.append(("quit",))
+            def close(self): calls.append(("close",))
+        with patch("app.outputs.smtplib.SMTP", FakeSMTP):
+            result = await deliver_output({
+                "output_type": "send_email", "transport": "smtp",
+                "smtp_host": "smtp.example.invalid", "smtp_port": 587,
+                "smtp_security": "starttls", "smtp_username": "radio",
+                "smtp_password": "secret", "smtp_from": "radio@example.invalid",
+                "smtp_to": "dj@example.invalid, manager@example.invalid",
+                "email_subject_template": "Now Playing: {artist} - {title}",
+                "email_body_template": "{artist} - {title}\\n{station}",
+            }, {"artist": "Beyoncé", "title": "Halo", "station": "Main FM"})
+        self.assertTrue(result["success"], result["message"])
+        self.assertIn(("starttls",), calls)
+        self.assertIn(("login", "radio", "secret"), calls)
+        sent = next(call for call in calls if call[0] == "send")
+        self.assertEqual(sent[1], "dj@example.invalid, manager@example.invalid")
+        self.assertEqual(sent[2], "Now Playing: Beyoncé - Halo")
+        self.assertIn("Beyoncé - Halo", sent[3])
+
+    async def test_smtp_ssl_uses_ssl_client(self):
+        with patch("app.outputs.smtplib.SMTP_SSL") as ssl_client:
+            result = await deliver_output({
+                "output_type": "send_email", "transport": "smtp",
+                "smtp_host": "smtp.example.invalid", "smtp_port": 465,
+                "smtp_security": "ssl", "smtp_from": "radio@example.invalid",
+                "smtp_to": "dj@example.invalid",
+            }, {"artist": "A", "title": "B"})
+        self.assertTrue(result["success"], result["message"])
+        ssl_client.assert_called_once()
+
+    async def test_smtp_refuses_auth_without_password_before_connecting(self):
+        with patch("app.outputs.smtplib.SMTP") as smtp:
+            result = await deliver_output({
+                "output_type": "send_email", "transport": "smtp",
+                "smtp_host": "smtp.example.invalid", "smtp_port": 587,
+                "smtp_security": "starttls", "smtp_username": "radio",
+                "smtp_from": "radio@example.invalid", "smtp_to": "dj@example.invalid",
+            }, {"artist": "A", "title": "B"})
+        smtp.assert_not_called()
+        self.assertFalse(result["success"])
+        self.assertIn("password is required", result["message"])
+
 class ODRPadEncOutputTests(unittest.TestCase):
     def test_odr_padenc_writes_dls_and_requests_immediate_reread(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1213,7 +1266,7 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
 
     def test_all_master_output_profiles_are_accepted(self):
         from app.main import OUTPUT_PROFILE_TYPES
-        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 47)
+        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 48)
         for profile in OUTPUT_PROFILE_TYPES:
             with self.subTest(profile=profile):
                 if profile == "npr_composer_playlist":
@@ -1223,6 +1276,8 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
                         cadence_client_id="test-client", cadence_client_secret="test-secret",
                         cadence_timezone="America/Chicago",
                     )
+                elif profile == "send_email":
+                    item = OutputCreate(name="Profile test", output_type=profile, transport="smtp", smtp_host="smtp.example.invalid", smtp_from="radio@example.invalid", smtp_to="dj@example.invalid")
                 elif profile == "wordpress_plugin":
                     item = OutputCreate(
                         name="Profile test", output_type=profile, transport="http", method="POST",
