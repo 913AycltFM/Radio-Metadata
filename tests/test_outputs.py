@@ -1257,6 +1257,25 @@ class OutputDatabaseTests(unittest.TestCase):
         self.assertTrue(listed["wordpress_key_configured"])
         self.assertEqual(database.get_output("wordpress")["wordpress_station_key"], "private-station-key")
 
+    def test_directory_api_credentials_are_persisted_but_redacted(self):
+        for profile, secret_field, secret_value, fields in (
+            ("radiode", "radiode_api_key", "radio-de-secret", {"radiode_broadcast": "station"}),
+            ("radioreg_net", "radioreg_org_token", "radioreg-secret", {"radioreg_stream_id": "stream-uuid"}),
+            ("getmeradio", "getmeradio_token", "getmeradio-secret", {"getmeradio_station_id": "12345"}),
+        ):
+            item_id = "directory-" + profile
+            config = {
+                "id": item_id, "name": profile, "output_type": profile,
+                "transport": "http", "method": "GET", "url": "",
+                "content_type": "application/json", "payload_template": "", "enabled": True,
+                secret_field: secret_value, **fields,
+            }
+            database.save_output(config)
+            listed = next(x for x in database.list_outputs() if x["id"] == item_id)
+            self.assertNotIn(secret_field, listed)
+            self.assertTrue(listed[secret_field + "_configured"])
+            self.assertEqual(database.get_output(item_id)[secret_field], secret_value)
+
     def test_spinitron_api_key_is_persisted_but_redacted(self):
         database.save_output({
             "id": "spinitron", "name": "Spinitron", "output_type": "spinitron",
