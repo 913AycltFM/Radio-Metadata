@@ -975,7 +975,7 @@ class OutputCreate(BaseModel):
         return value
 
     output_type: str = Field(default="custom_http", min_length=2, max_length=80, pattern=r"^[a-z0-9][a-z0-9_]*$")
-    transport: Literal["http", "tcp", "udp", "icecast", "shoutcast", "file", "ftp", "nprcadence", "smtp", "telegram"] = "http"
+    transport: Literal["http", "tcp", "udp", "icecast", "shoutcast", "file", "ftp", "nprcadence", "smtp", "telegram", "groupme"] = "http"
     method: Literal["GET", "POST"] = "POST"
     url: str = Field(default="", max_length=2048)
     server_url: str = Field(default="", max_length=2048)
@@ -1018,6 +1018,8 @@ class OutputCreate(BaseModel):
     telegram_parse_mode: Literal["none", "Markdown", "MarkdownV2", "HTML"] = "none"
     telegram_disable_notification: bool = False
     telegram_message_template: str = Field(default="Now Playing: {artist} - {title}", max_length=4096)
+    groupme_bot_id: str = Field(default="", max_length=256)
+    groupme_message_template: str = Field(default="Now Playing: {artist} - {title}", max_length=1000)
     smtp_from: str = Field(default="", max_length=320)
     smtp_to: str = Field(default="", max_length=2000)
     smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
@@ -1055,6 +1057,11 @@ class OutputCreate(BaseModel):
                 raise ValueError("Telegram Chat Message requires the Telegram Bot API transport.")
             if not self.telegram_bot_token.strip() or not self.telegram_chat_id.strip():
                 raise ValueError("Telegram Chat Message requires a bot token and destination chat ID.")
+        if self.output_type == "groupme_chat_message":
+            if self.transport != "groupme":
+                raise ValueError("GroupMe Chat Message requires the GroupMe Bot API transport.")
+            if not self.groupme_bot_id.strip():
+                raise ValueError("GroupMe Chat Message requires a GroupMe bot ID.")
         if self.output_type == "tunein_radio":
             if self.transport != "http":
                 raise ValueError("TuneIn Radio requires the HTTP transport.")
@@ -1209,6 +1216,8 @@ def output_payload(item: OutputCreate, output_id: str | None = None) -> dict[str
         "telegram_parse_mode": item.telegram_parse_mode,
         "telegram_disable_notification": item.telegram_disable_notification,
         "telegram_message_template": item.telegram_message_template,
+        "groupme_bot_id": item.groupme_bot_id,
+        "groupme_message_template": item.groupme_message_template,
         "port": item.port, "append_newline": item.append_newline,
         "server_username": item.server_username.strip(), "server_password": item.server_password,
         "pathfinder_slot": item.pathfinder_slot.strip(), "pathfinder_tls": item.pathfinder_tls,
@@ -7263,6 +7272,8 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="An FTP password is required.")
     if item.output_type == "telegram_chat_message" and not item.telegram_bot_token.strip():
         raise HTTPException(status_code=422, detail="A Telegram Bot API token is required.")
+    if item.output_type == "groupme_chat_message" and not item.groupme_bot_id.strip():
+        raise HTTPException(status_code=422, detail="A GroupMe bot ID is required.")
     if item.output_type == "send_email" and item.smtp_username.strip() and not item.smtp_password:
         raise HTTPException(status_code=422, detail="An SMTP password is required when SMTP authentication is enabled.")
     if item.output_type == "send_email" and not item.smtp_username.strip() and item.smtp_password:
@@ -7294,6 +7305,8 @@ async def create_output(item: OutputCreate) -> dict[str, Any]:
     saved["smtp_password_configured"] = bool(payload.get("smtp_password"))
     saved.pop("telegram_bot_token", None)
     saved["telegram_bot_token_configured"] = bool(payload.get("telegram_bot_token"))
+    saved.pop("groupme_bot_id", None)
+    saved["groupme_bot_id_configured"] = bool(payload.get("groupme_bot_id"))
     saved.pop("ftp_password", None)
     saved["ftp_password_configured"] = bool(payload.get("ftp_password"))
     saved.pop("wordpress_station_key", None)
@@ -7327,6 +7340,10 @@ async def update_output(output_id: str, item: OutputCreate) -> dict[str, Any]:
         payload["ftp_password"] = payload.get("ftp_password") or existing.get("ftp_password", "")
         if not payload["ftp_password"]:
             raise HTTPException(status_code=422, detail="An FTP password is required.")
+    if item.output_type == "groupme_chat_message":
+        payload["groupme_bot_id"] = payload.get("groupme_bot_id") or existing.get("groupme_bot_id", "")
+        if not payload["groupme_bot_id"]:
+            raise HTTPException(status_code=422, detail="A GroupMe bot ID is required.")
     if item.output_type == "telegram_chat_message":
         payload["telegram_bot_token"] = payload.get("telegram_bot_token") or existing.get("telegram_bot_token", "")
         if not payload["telegram_bot_token"]:
