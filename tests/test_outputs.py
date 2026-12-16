@@ -1529,6 +1529,7 @@ class TuneInRadioOutputTests(unittest.TestCase):
     def test_tunein_sends_documented_air_parameters(self):
         class Response:
             status_code = 200
+            text = "OK"
         class Client:
             def __init__(self, **kwargs): pass
             async def __aenter__(self): return self
@@ -1552,6 +1553,31 @@ class TuneInRadioOutputTests(unittest.TestCase):
             "title": "Café + Live", "artist": "Beyoncé & Friends", "album": "Live & Loud",
         })
         self.assertFalse(client.follow_redirects)
+        self.assertEqual(result["status_code"], 200)
+        self.assertIn("does not verify that the track is visible", result["message"])
+        self.assertIn("AIR response: OK", result["message"])
+        self.assertNotIn("private-key", result["message"])
+
+    def test_tunein_logs_non_200_response_body_without_credentials(self):
+        class Response:
+            status_code = 401
+            text = "Invalid partner credentials"
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def get(self, url, **kwargs): return Response()
+        with patch("app.outputs.httpx.AsyncClient", return_value=Client()):
+            result = asyncio.run(deliver_output({
+                "output_type": "tunein_radio", "transport": "http",
+                "tunein_station_id": "s12345", "tunein_partner_id": "partner-id",
+                "tunein_partner_key": "private-key",
+            }, {"artist": "Artist", "title": "Song"}))
+        self.assertFalse(result["success"])
+        self.assertEqual(result["status_code"], 401)
+        self.assertIn("HTTP 401", result["message"])
+        self.assertIn("AIR response: Invalid partner credentials", result["message"])
+        self.assertNotIn("private-key", result["message"])
 
     def test_tunein_rejects_missing_artist_or_title_without_request(self):
         result = asyncio.run(deliver_output({
