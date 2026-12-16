@@ -98,6 +98,59 @@ class DiscordWebhookOutputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(client.body), {"content": "Now Playing: Test Artist - Test Track"})
         self.assertEqual(client.headers["Content-Type"], "application/json")
 
+class GroupMeChatMessageOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_groupme_posts_bot_message_and_accepts_202(self):
+        class Response:
+            status_code = 202
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs):
+                self.url = url
+                self.body = kwargs["json"]
+                return Response()
+        client = Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result = await deliver_output({
+                "output_type": "groupme_chat_message", "transport": "groupme",
+                "groupme_bot_id": "test-groupme-bot-id",
+                "groupme_message_template": "Now Playing: {artist} - {title}",
+            }, {"artist": "Test Artist", "title": "Test Track"})
+        self.assertTrue(result["success"], result["message"])
+        self.assertEqual(client.url, "https://api.groupme.com/v3/bots/post")
+        self.assertEqual(client.body, {
+            "bot_id": "test-groupme-bot-id",
+            "text": "Now Playing: Test Artist - Test Track",
+        })
+
+    async def test_groupme_rejects_non_202_response_without_echoing_bot_id(self):
+        class Response:
+            status_code = 400
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs): return Response()
+        bot_id = "private-bot-id"
+        with patch("app.outputs.httpx.AsyncClient", return_value=Client()):
+            result = await deliver_output({
+                "output_type": "groupme_chat_message", "transport": "groupme",
+                "groupme_bot_id": bot_id,
+            }, {"artist": "A", "title": "B"})
+        self.assertFalse(result["success"])
+        self.assertNotIn(bot_id, result["message"])
+
+    def test_groupme_profile_requires_bot_id(self):
+        with self.assertRaisesRegex(ValueError, "requires a GroupMe bot ID"):
+            OutputCreate(name="GroupMe", output_type="groupme_chat_message", transport="groupme")
+        item = OutputCreate(
+            name="GroupMe", output_type="groupme_chat_message", transport="groupme",
+            groupme_bot_id="test-groupme-bot-id",
+        )
+        self.assertEqual(item.groupme_message_template, "Now Playing: {artist} - {title}")
+
+
 class TelegramChatMessageOutputTests(unittest.IsolatedAsyncioTestCase):
     async def test_telegram_posts_message_to_bot_api_and_checks_ok_flag(self):
         class Response:
@@ -1355,7 +1408,7 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
 
     def test_all_master_output_profiles_are_accepted(self):
         from app.main import OUTPUT_PROFILE_TYPES
-        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 50)
+        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 51)
         for profile in OUTPUT_PROFILE_TYPES:
             with self.subTest(profile=profile):
                 if profile == "npr_composer_playlist":
@@ -1416,6 +1469,11 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
                     item = OutputCreate(name="Profile test", output_type=profile, transport="tcp",
                         host="127.0.0.1", port=9602, server_username="metadata",
                         server_password="secret", pathfinder_slot="NowPlaying", pathfinder_tls=True)
+                elif profile == "groupme_chat_message":
+                    item = OutputCreate(
+                        name="Profile test", output_type=profile, transport="groupme",
+                        groupme_bot_id="test-groupme-bot-id",
+                    )
                 elif profile == "telegram_chat_message":
                     item = OutputCreate(
                         name="Profile test", output_type=profile, transport="telegram",
