@@ -1139,8 +1139,8 @@ class OutputCreate(BaseModel):
             raise ValueError("Enter the Radio.de broadcast subdomain only.")
         if self.output_type == "radioreg_net":
             parsed_radioreg = urlsplit(self.radioreg_webhook_url.strip())
-            if parsed_radioreg.scheme not in {"http", "https"} or not parsed_radioreg.hostname or parsed_radioreg.username or parsed_radioreg.password or parsed_radioreg.query or parsed_radioreg.fragment:
-                raise ValueError("Enter the complete RadioReg webhook URL supplied in the RadioReg station settings.")
+            if parsed_radioreg.scheme != "https" or not parsed_radioreg.hostname or parsed_radioreg.username or parsed_radioreg.password or parsed_radioreg.query or parsed_radioreg.fragment:
+                raise ValueError("RadioReg requires the complete HTTPS webhook URL from the RadioReg station settings.")
         if self.output_type == "getmeradio" and self.getmeradio_station_id.strip() and not re.fullmatch(r"[0-9]{3,5}", self.getmeradio_station_id.strip()):
             raise ValueError("GetMeRadio station ID must be a 3–5 digit number.")
         if self.output_type == "tunein_radio":
