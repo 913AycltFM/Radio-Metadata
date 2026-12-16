@@ -529,6 +529,43 @@ class RDSDispatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("network unreachable", result["message"])
 
 
+    async def test_slow_rds_encoder_does_not_block_other_encoders(self):
+        outputs = [
+            {
+                "id": "slow-encoder", "name": "Slow encoder", "station_id": "main",
+                "encoder_profile": "uecp_rds_encoders", "transport": "tcp",
+                "host": "127.0.0.1", "port": 10001, "enabled": True,
+            },
+            {
+                "id": "fast-encoder", "name": "Fast encoder", "station_id": "main",
+                "encoder_profile": "uecp_rds_encoders", "transport": "tcp",
+                "host": "127.0.0.1", "port": 10002, "enabled": True,
+            },
+        ]
+        slow_release = asyncio.Event()
+        fast_finished = asyncio.Event()
+
+        async def delayed_driver(destination, profile, metadata, sequence):
+            if destination["id"] == "slow-encoder":
+                await slow_release.wait()
+            else:
+                fast_finished.set()
+            return {"success": True, "status_code": None, "message": "mock send"}
+
+        with (
+            patch.object(main, "get_rds_profile", return_value={"enabled": True}),
+            patch.object(main, "list_rds_outputs", return_value=outputs),
+            patch.object(main, "get_rds_driver", return_value=delayed_driver),
+            patch.object(main, "record_output_log"),
+        ):
+            dispatch_task = asyncio.create_task(
+                main.dispatch_rds_metadata({"id": "main", "artist": "Artist", "title": "Song"})
+            )
+            await asyncio.wait_for(fast_finished.wait(), timeout=0.2)
+            self.assertFalse(dispatch_task.done())
+            slow_release.set()
+            await dispatch_task
+
     async def test_concurrent_uecp_dispatches_use_distinct_ordered_sequence_numbers(self):
         output = {
             "id": "uecp-concurrent", "name": "UECP concurrent", "station_id": "main",
