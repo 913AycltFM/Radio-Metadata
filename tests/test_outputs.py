@@ -33,7 +33,7 @@ class PlannedOutputProfileTests(unittest.IsolatedAsyncioTestCase):
             for profile_id, profile in OUTPUT_PROFILES.items()
             if profile.adapter_status == "planned"
         }
-        self.assertEqual(len(planned), 22)
+        self.assertEqual(len(planned), 24)
         for profile_id, profile in planned.items():
             with self.subTest(profile=profile_id), patch("app.outputs.httpx.AsyncClient") as client:
                 result = await deliver_output({
@@ -1493,7 +1493,7 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
 
     def test_all_master_output_profiles_are_accepted(self):
         from app.main import OUTPUT_PROFILE_TYPES
-        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 51)
+        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 53)
         for profile in OUTPUT_PROFILE_TYPES:
             with self.subTest(profile=profile):
                 if profile == "npr_composer_playlist":
