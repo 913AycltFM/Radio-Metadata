@@ -329,6 +329,47 @@ class DiscordWebhookOutputTests(unittest.IsolatedAsyncioTestCase):
         embed = json.loads(client.body)["embeds"][0]
         self.assertNotIn("timestamp", embed)
 
+    async def test_discord_webhook_renders_custom_azuracast_templates(self):
+        class Response:
+            status_code = 204
+            is_success = True
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs):
+                self.body = kwargs["content"]
+                return Response()
+        client = Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result = await deliver_output({
+                "output_type": "discord_webhook", "transport": "http",
+                "method": "POST", "url": "https://discord.com/api/webhooks/123/token",
+                "discord_message_template": "Now playing on {{ station.name }}:",
+                "discord_title_template": "{{ now_playing.song.title }}",
+                "discord_description_template": "{{ now_playing.song.artist }}",
+                "discord_url_template": "https://example.com/song",
+                "discord_author_template": "{{ live.streamer_name }}",
+                "discord_thumbnail_template": "{{ now_playing.song.art }}",
+                "discord_footer_text": "La Marque Texas #1 Hit Music Station",
+                "discord_embed_color": "#e2e2e2",
+                "discord_include_timestamp": False,
+            }, {"artist": "Test Artist", "title": "Test Track",
+                "artwork_url": "https://example.invalid/cover.png",
+                "station": {"name": "91.3 Ayclt FM"},
+                "live": {"streamer_name": "DJ WolfDen"}})
+        self.assertTrue(result["success"], result["message"])
+        payload = json.loads(client.body)
+        self.assertEqual(payload["content"], "Now playing on 91.3 Ayclt FM:")
+        embed = payload["embeds"][0]
+        self.assertEqual(embed["title"], "Test Track")
+        self.assertEqual(embed["description"], "Test Artist")
+        self.assertEqual(embed["url"], "https://example.com/song")
+        self.assertEqual(embed["author"]["name"], "DJ WolfDen")
+        self.assertEqual(embed["thumbnail"]["url"], "https://example.invalid/cover.png")
+        self.assertEqual(embed["color"], 0xE2E2E2)
+        self.assertNotIn("timestamp", embed)
+
 class GroupMeChatMessageOutputTests(unittest.IsolatedAsyncioTestCase):
     async def test_groupme_posts_bot_message_and_accepts_202(self):
         class Response:
