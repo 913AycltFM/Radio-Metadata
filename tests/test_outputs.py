@@ -142,6 +142,66 @@ class SocialMediaOutputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bluesky.bluesky_pds_url,"https://bsky.social")
 
 
+class AnalyticsOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ga4_sends_explicit_song_change_event(self):
+        class Response:
+            status_code = 204
+            is_success = True
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs):
+                self.url, self.kwargs = url, kwargs
+                return Response()
+        client = Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result = await deliver_output({"output_type":"google_analytics_4","transport":"http",
+                "ga4_measurement_id":"G-ABC123","ga4_api_secret":"private-secret",
+                "ga4_client_id":"configured-server-client"},
+                {"artist":"Test Artist","title":"Test Track","station":"Main FM"})
+        self.assertTrue(result["success"], result["message"])
+        self.assertEqual(client.url, "https://www.google-analytics.com/mp/collect")
+        self.assertEqual(client.kwargs["params"], {"measurement_id":"G-ABC123","api_secret":"private-secret"})
+        event = client.kwargs["json"]["events"][0]
+        self.assertEqual(event["name"], "radio_song_change")
+        self.assertEqual(event["params"]["artist"], "Test Artist")
+        self.assertIn("not a listener", result["message"])
+
+    async def test_matomo_sends_song_change_event_with_configured_visitor(self):
+        class Response:
+            status_code = 200
+            is_success = True
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def get(self, url, **kwargs):
+                self.url, self.params = url, kwargs["params"]
+                return Response()
+        client = Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result = await deliver_output({"output_type":"matomo_analytics","transport":"http",
+                "matomo_url":"https://analytics.example.invalid","matomo_site_id":"1",
+                "matomo_visitor_id":"0123456789abcdef","matomo_token_auth":"secret"},
+                {"artist":"Test Artist","title":"Test Track"})
+        self.assertTrue(result["success"], result["message"])
+        self.assertEqual(client.url, "https://analytics.example.invalid/matomo.php")
+        self.assertEqual(client.params["idsite"], "1")
+        self.assertEqual(client.params["cid"], "0123456789abcdef")
+        self.assertEqual(client.params["e_a"], "Song Change")
+        self.assertEqual(client.params["token_auth"], "secret")
+        self.assertIn("not a listener", result["message"])
+
+    def test_analytics_profiles_validate_identifiers_and_https(self):
+        with self.assertRaisesRegex(ValueError, "GA4 Measurement ID"):
+            OutputCreate(name="GA4", output_type="google_analytics_4", transport="http")
+        with self.assertRaisesRegex(ValueError, "HTTPS site origin"):
+            OutputCreate(name="Matomo", output_type="matomo_analytics", transport="http",
+                matomo_url="http://analytics.example.invalid", matomo_site_id="1",
+                matomo_visitor_id="0123456789abcdef")
+
+
 class StationDirectoryOutputTests(unittest.IsolatedAsyncioTestCase):
     async def test_radiode_sends_song_fields_once_via_https(self):
         class Response:
@@ -1264,6 +1324,8 @@ class OutputDatabaseTests(unittest.TestCase):
             ("radiode", "radiode_api_key", "radio-de-secret", {"radiode_broadcast": "station"}),
             ("radioreg_net", "radioreg_org_token", "radioreg-secret", {"radioreg_stream_id": "stream-uuid"}),
             ("getmeradio", "getmeradio_token", "getmeradio-secret", {"getmeradio_station_id": "12345"}),
+            ("google_analytics_4", "ga4_api_secret", "ga4-secret", {"ga4_measurement_id": "G-ABC123", "ga4_client_id": "configured-server-client"}),
+            ("matomo_analytics", "matomo_token_auth", "matomo-secret", {"matomo_url": "https://analytics.example.invalid", "matomo_site_id": "1", "matomo_visitor_id": "0123456789abcdef"}),
         ):
             item_id = "directory-" + profile
             config = {
@@ -1580,7 +1642,7 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
 
     def test_all_master_output_profiles_are_accepted(self):
         from app.main import OUTPUT_PROFILE_TYPES
-        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 56)
+        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 58)
         for profile in OUTPUT_PROFILE_TYPES:
             with self.subTest(profile=profile):
                 if profile == "npr_composer_playlist":
@@ -1656,6 +1718,12 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
                 elif profile == "getmeradio":
                     item = OutputCreate(name="Profile test", output_type=profile, transport="http",
                         getmeradio_station_id="12345", getmeradio_token="getmeradio-token")
+                elif profile == "google_analytics_4":
+                    item = OutputCreate(name="Profile test", output_type=profile, transport="http",
+                        ga4_measurement_id="G-ABC123", ga4_api_secret="test-secret", ga4_client_id="configured-server-client")
+                elif profile == "matomo_analytics":
+                    item = OutputCreate(name="Profile test", output_type=profile, transport="http",
+                        matomo_url="https://analytics.example.invalid", matomo_site_id="1", matomo_visitor_id="0123456789abcdef")
                 elif profile == "groupme_chat_message":
                     item = OutputCreate(
                         name="Profile test", output_type=profile, transport="groupme",
