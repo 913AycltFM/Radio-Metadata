@@ -1037,6 +1037,13 @@ class OutputCreate(BaseModel):
     radioreg_org_token: str = Field(default="", max_length=2048)
     getmeradio_station_id: str = Field(default="", max_length=20)
     getmeradio_token: str = Field(default="", max_length=2048)
+    ga4_measurement_id: str = Field(default="", max_length=40)
+    ga4_api_secret: str = Field(default="", max_length=2048)
+    ga4_client_id: str = Field(default="", max_length=100)
+    matomo_url: str = Field(default="", max_length=2048)
+    matomo_site_id: str = Field(default="", max_length=20)
+    matomo_visitor_id: str = Field(default="", max_length=32)
+    matomo_token_auth: str = Field(default="", max_length=2048)
     smtp_from: str = Field(default="", max_length=320)
     smtp_to: str = Field(default="", max_length=2000)
     smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
@@ -1102,6 +1109,21 @@ class OutputCreate(BaseModel):
                 raise ValueError("Bluesky requires a secure HTTPS PDS origin, such as https://bsky.social.")
         if self.output_type in {"radiode", "radioreg_net", "getmeradio"} and self.transport != "http":
             raise ValueError("Station directory outputs require the HTTP transport.")
+        if self.output_type in {"google_analytics_4", "matomo_analytics"} and self.transport != "http":
+            raise ValueError("Analytics outputs require the HTTP transport.")
+        if self.output_type == "google_analytics_4":
+            if not re.fullmatch(r"G-[A-Z0-9]+", self.ga4_measurement_id.strip()):
+                raise ValueError("Enter a valid GA4 Measurement ID beginning with G-")
+            if not self.ga4_client_id.strip() or any(ord(c) < 33 for c in self.ga4_client_id):
+                raise ValueError("Enter a configured GA4 client ID. Do not use a generated ID to represent listeners.")
+        if self.output_type == "matomo_analytics":
+            parsed_matomo = urlsplit(self.matomo_url.strip())
+            if parsed_matomo.scheme != "https" or not parsed_matomo.hostname or parsed_matomo.username or parsed_matomo.password or parsed_matomo.path not in {"", "/"} or parsed_matomo.query or parsed_matomo.fragment:
+                raise ValueError("Matomo requires an HTTPS site origin, such as https://analytics.example.com.")
+            if not re.fullmatch(r"[0-9]{1,10}", self.matomo_site_id.strip()):
+                raise ValueError("Matomo Site ID must be a positive numeric ID.")
+            if not re.fullmatch(r"[A-Fa-f0-9]{16}", self.matomo_visitor_id.strip()):
+                raise ValueError("Matomo Visitor ID must be exactly 16 hexadecimal characters.")
         if self.output_type == "radiode" and self.radiode_broadcast.strip() and not re.fullmatch(r"[A-Za-z0-9-]{1,120}", self.radiode_broadcast.strip()):
             raise ValueError("Enter the Radio.de broadcast subdomain only.")
         if self.output_type == "radioreg_net" and self.radioreg_stream_id.strip() and not re.fullmatch(r"[A-Za-z0-9-]{1,120}", self.radioreg_stream_id.strip()):
@@ -1278,6 +1300,10 @@ def output_payload(item: OutputCreate, output_id: str | None = None) -> dict[str
         "radioreg_org_token": item.radioreg_org_token,
         "getmeradio_station_id": item.getmeradio_station_id.strip(),
         "getmeradio_token": item.getmeradio_token,
+        "ga4_measurement_id": item.ga4_measurement_id.strip(), "ga4_api_secret": item.ga4_api_secret,
+        "ga4_client_id": item.ga4_client_id.strip(), "matomo_url": item.matomo_url.strip().rstrip("/"),
+        "matomo_site_id": item.matomo_site_id.strip(), "matomo_visitor_id": item.matomo_visitor_id.strip().lower(),
+        "matomo_token_auth": item.matomo_token_auth,
         "port": item.port, "append_newline": item.append_newline,
         "server_username": item.server_username.strip(), "server_password": item.server_password,
         "pathfinder_slot": item.pathfinder_slot.strip(), "pathfinder_tls": item.pathfinder_tls,
