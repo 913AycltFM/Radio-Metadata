@@ -33,7 +33,7 @@ class PlannedOutputProfileTests(unittest.IsolatedAsyncioTestCase):
             for profile_id, profile in OUTPUT_PROFILES.items()
             if profile.adapter_status == "planned"
         }
-        self.assertEqual(len(planned), 24)
+        self.assertEqual(len(planned), 22)
         for profile_id, profile in planned.items():
             with self.subTest(profile=profile_id), patch("app.outputs.httpx.AsyncClient") as client:
                 result = await deliver_output({
@@ -69,6 +69,77 @@ class PlannedOutputProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("No data was sent", result["message"])
 
 
+
+
+class SocialMediaOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_mastodon_posts_status_with_bearer_token_and_visibility(self):
+        class Response:
+            status_code = 200
+            is_success = True
+            def json(self): return {"id": "123"}
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs):
+                self.url, self.kwargs = url, kwargs
+                return Response()
+        client = Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result = await deliver_output({
+                "output_type": "mastodon_post", "transport": "http",
+                "mastodon_instance_url": "https://mastodon.social",
+                "mastodon_access_token": "private-token",
+                "mastodon_visibility": "unlisted",
+                "mastodon_message_template": "Now Playing: {artist} - {title}",
+            }, {"artist": "Test Artist", "title": "Test Track"})
+        self.assertTrue(result["success"], result["message"])
+        self.assertEqual(client.url, "https://mastodon.social/api/v1/statuses")
+        self.assertEqual(client.kwargs["data"], {"status": "Now Playing: Test Artist - Test Track", "visibility": "unlisted"})
+        self.assertEqual(client.kwargs["headers"]["Authorization"], "Bearer private-token")
+
+    async def test_bluesky_creates_session_then_feed_record(self):
+        class Response:
+            def __init__(self, status, data): self.status_code, self.is_success, self.data = status, True, data
+            def json(self): return self.data
+        class Client:
+            def __init__(self, **kwargs): self.calls=[]
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs):
+                self.calls.append((url, kwargs))
+                if url.endswith("createSession"):
+                    return Response(200, {"accessJwt":"jwt-private","did":"did:plc:station"})
+                return Response(200, {"uri":"at://did:plc:station/app.bsky.feed.post/abc","cid":"bafy"})
+        client=Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result=await deliver_output({
+                "output_type":"bluesky_post","transport":"http",
+                "bluesky_pds_url":"https://bsky.social","bluesky_handle":"station.bsky.social",
+                "bluesky_app_password":"private-app-password",
+                "bluesky_message_template":"Now Playing: {artist} - {title}",
+            },{"artist":"Test Artist","title":"Test Track"})
+        self.assertTrue(result["success"],result["message"])
+        self.assertTrue(client.calls[0][0].endswith("/xrpc/com.atproto.server.createSession"))
+        self.assertEqual(client.calls[0][1]["json"],{"identifier":"station.bsky.social","password":"private-app-password"})
+        self.assertTrue(client.calls[1][0].endswith("/xrpc/com.atproto.repo.createRecord"))
+        record=client.calls[1][1]["json"]["record"]
+        self.assertEqual(record["text"],"Now Playing: Test Artist - Test Track")
+        self.assertEqual(record["$type"],"app.bsky.feed.post")
+        self.assertEqual(client.calls[1][1]["json"]["repo"],"did:plc:station")
+
+    def test_social_profiles_validate_required_credentials_and_https(self):
+        with self.assertRaisesRegex(ValueError,"Mastodon requires an HTTPS instance origin"):
+            OutputCreate(name="Mastodon",output_type="mastodon_post",transport="http",
+                         mastodon_instance_url="http://mastodon.social",mastodon_access_token="token")
+        with self.assertRaisesRegex(ValueError,"Bluesky requires an account handle and an app password"):
+            OutputCreate(name="Bluesky",output_type="bluesky_post",transport="http")
+        mastodon=OutputCreate(name="Mastodon",output_type="mastodon_post",transport="http",
+            mastodon_instance_url="https://mastodon.social",mastodon_access_token="token")
+        bluesky=OutputCreate(name="Bluesky",output_type="bluesky_post",transport="http",
+            bluesky_handle="station.bsky.social",bluesky_app_password="app-password")
+        self.assertEqual(mastodon.mastodon_visibility,"public")
+        self.assertEqual(bluesky.bluesky_pds_url,"https://bsky.social")
 
 
 class DiscordWebhookOutputTests(unittest.IsolatedAsyncioTestCase):
