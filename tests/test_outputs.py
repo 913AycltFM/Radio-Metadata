@@ -306,6 +306,29 @@ class DiscordWebhookOutputTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("url", embed)
         self.assertEqual(client.headers["Content-Type"], "application/json")
 
+
+    async def test_discord_webhook_can_disable_embed_timestamp(self):
+        class Response:
+            status_code = 204
+            is_success = True
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs):
+                self.body = kwargs["content"]
+                return Response()
+        client = Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result = await deliver_output({
+                "output_type": "discord_webhook", "transport": "http",
+                "method": "POST", "url": "https://discord.com/api/webhooks/123/token",
+                "discord_include_timestamp": False,
+            }, {"artist": "Test Artist", "title": "Test Track"})
+        self.assertTrue(result["success"], result["message"])
+        embed = json.loads(client.body)["embeds"][0]
+        self.assertNotIn("timestamp", embed)
+
 class GroupMeChatMessageOutputTests(unittest.IsolatedAsyncioTestCase):
     async def test_groupme_posts_bot_message_and_accepts_202(self):
         class Response:
