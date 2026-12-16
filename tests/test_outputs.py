@@ -142,6 +142,71 @@ class SocialMediaOutputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bluesky.bluesky_pds_url,"https://bsky.social")
 
 
+class StationDirectoryOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_radiode_sends_song_fields_once_via_https(self):
+        class Response:
+            status_code=200
+            is_success=True
+            text='{"errorCode":0}'
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self,*args): return False
+            async def get(self,url,**kwargs): self.url,self.params=url,kwargs["params"];return Response()
+        client=Client()
+        with patch("app.outputs.httpx.AsyncClient",return_value=client):
+            result=await deliver_output({"output_type":"radiode","transport":"http",
+                "radiode_broadcast":"station","radiode_api_key":"private-key"},
+                {"artist":"Test Artist","title":"Test Track","album":"Test Album"})
+        self.assertTrue(result["success"],result["message"])
+        self.assertEqual(client.url,"https://api.radio.net/info/v2/pushmetadata/playingsong")
+        self.assertEqual(client.params,{"broadcast":"station","artist":"Test Artist","title":"Test Track","apikey":"private-key","album":"Test Album"})
+
+    async def test_radioreg_posts_bearer_token_and_track_json(self):
+        class Response:
+            status_code=200
+            is_success=True
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self,*args): return False
+            async def post(self,url,**kwargs): self.url,self.kwargs=url,kwargs;return Response()
+        client=Client()
+        with patch("app.outputs.httpx.AsyncClient",return_value=client):
+            result=await deliver_output({"output_type":"radioreg_net","transport":"http",
+                "radioreg_stream_id":"stream-uuid","radioreg_org_token":"private-token"},
+                {"artist":"Test Artist","title":"Test Track"})
+        self.assertTrue(result["success"],result["message"])
+        self.assertEqual(client.url,"https://api.radioreg.net/stream/update/stream-uuid")
+        self.assertEqual(client.kwargs["json"],{"artist":"Test Artist","title":"Test Track"})
+        self.assertEqual(client.kwargs["headers"]["Authorization"],"Bearer private-token")
+
+    async def test_getmeradio_sends_song_update_parameters(self):
+        class Response:
+            status_code=200
+            is_success=True
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self,*args): return False
+            async def get(self,url,**kwargs): self.url,self.params=url,kwargs["params"];return Response()
+        client=Client()
+        with patch("app.outputs.httpx.AsyncClient",return_value=client):
+            result=await deliver_output({"output_type":"getmeradio","transport":"http",
+                "getmeradio_station_id":"12345","getmeradio_token":"private-token"},
+                {"artist":"Test Artist","title":"Test Track"})
+        self.assertTrue(result["success"],result["message"])
+        self.assertEqual(client.url,"https://services.getmeradio.com/api/song_update/")
+        self.assertEqual(client.params,{"token":"private-token","station_id":"12345","artist":"Test Artist","title":"Test Track"})
+
+    def test_directory_output_validation(self):
+        with self.assertRaisesRegex(ValueError,"Radio.de requires"):
+            OutputCreate(name="Radio.de",output_type="radiode",transport="http")
+        with self.assertRaisesRegex(ValueError,"GetMeRadio station ID"):
+            OutputCreate(name="GetMeRadio",output_type="getmeradio",transport="http",
+                getmeradio_station_id="12",getmeradio_token="token")
+
+
 class DiscordWebhookOutputTests(unittest.IsolatedAsyncioTestCase):
     async def test_discord_webhook_posts_discord_content_json(self):
         class Response:
@@ -1493,7 +1558,7 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
 
     def test_all_master_output_profiles_are_accepted(self):
         from app.main import OUTPUT_PROFILE_TYPES
-        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 53)
+        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 56)
         for profile in OUTPUT_PROFILE_TYPES:
             with self.subTest(profile=profile):
                 if profile == "npr_composer_playlist":
@@ -1560,6 +1625,15 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
                 elif profile == "bluesky_post":
                     item = OutputCreate(name="Profile test", output_type=profile, transport="http",
                         bluesky_handle="station.bsky.social", bluesky_app_password="app-password")
+                elif profile == "radiode":
+                    item = OutputCreate(name="Profile test", output_type=profile, transport="http",
+                        radiode_broadcast="station", radiode_api_key="radio-de-key")
+                elif profile == "radioreg_net":
+                    item = OutputCreate(name="Profile test", output_type=profile, transport="http",
+                        radioreg_stream_id="stream-uuid", radioreg_org_token="rr_org_token")
+                elif profile == "getmeradio":
+                    item = OutputCreate(name="Profile test", output_type=profile, transport="http",
+                        getmeradio_station_id="12345", getmeradio_token="getmeradio-token")
                 elif profile == "groupme_chat_message":
                     item = OutputCreate(
                         name="Profile test", output_type=profile, transport="groupme",
