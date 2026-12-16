@@ -44,7 +44,7 @@ class InputConnectionTestApiTests(unittest.TestCase):
             "poll_interval_seconds": 1,
             "enabled": True,
         }
-        with patch.object(main, "list_inputs", return_value=[]), \\
+        with patch.object(main, "list_inputs", return_value=[]), \
              patch.object(main, "save_input", side_effect=lambda value: value) as save:
             response = self.client.post("/api/inputs", json=payload)
 
