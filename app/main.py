@@ -1060,6 +1060,7 @@ class OutputCreate(BaseModel):
     stream_id: int = Field(default=1, ge=1, le=10000)
     content_type: Literal["application/json", "text/plain", "application/x-www-form-urlencoded", "application/xml", "text/xml", "text/html"] = "application/json"
     payload_template: str = Field(default=DEFAULT_TEMPLATE, max_length=20000)
+    discord_include_timestamp: bool = True
     enabled: bool = True
     push_interval_seconds: int = Field(default=1, ge=1, le=300)
     station_id: str = Field(default="*", min_length=1, max_length=120)
@@ -1309,6 +1310,7 @@ def output_payload(item: OutputCreate, output_id: str | None = None) -> dict[str
         "pathfinder_slot": item.pathfinder_slot.strip(), "pathfinder_tls": item.pathfinder_tls,
         "mount": item.mount.strip(), "stream_id": item.stream_id,
         "content_type": item.content_type, "payload_template": item.payload_template,
+        "discord_include_timestamp": item.discord_include_timestamp,
         "push_interval_seconds": item.push_interval_seconds,
         "station_id": item.station_id,
         "enabled": item.enabled,
