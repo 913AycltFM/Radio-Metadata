@@ -1009,12 +1009,12 @@ async def deliver_matomo_analytics(destination: dict[str, Any], metadata: dict[s
         return {"success": False, "status_code": None, "message": "Matomo song-change event requires artist and title; no request was sent."}
     params = {"idsite": site_id, "rec": "1", "apiv": "1", "rand": str(int(datetime.now(timezone.utc).timestamp() * 1000)),
         "cid": visitor_id, "e_c": "Radio Metadata", "e_a": "Song Change", "e_n": f"{artist} - {title}",
-        "url": "https://radio-metadata.invalid/song-change", "send_image": "0"}
+        "send_image": "0"}
     if token_auth:
         params["token_auth"] = token_auth
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as client:
-            response = await client.get(base_url + "/matomo.php", params=params)
+            response = await client.post(base_url + "/matomo.php", data=params)
         if response.is_success:
             return {"success": True, "status_code": response.status_code,
                 "message": "Matomo accepted the tracking request. This is a song-change event, not a listener or stream measurement."}
