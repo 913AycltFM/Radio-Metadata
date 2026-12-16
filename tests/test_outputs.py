@@ -69,6 +69,57 @@ class PlannedOutputProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("No data was sent", result["message"])
 
 
+
+class GenericWebhookOutputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_generic_webhook_posts_configured_json_payload(self):
+        class Response:
+            status_code = 202
+            is_success = True
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def post(self, url, **kwargs):
+                self.url = url
+                self.body = kwargs["content"]
+                self.headers = kwargs["headers"]
+                return Response()
+        client = Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result = await deliver_output({
+                "output_type": "generic_webhook", "transport": "http",
+                "method": "POST", "url": "https://hooks.example.invalid/radio",
+                "content_type": "application/json",
+                "payload_template": '{"artist":"{artist}","title":"{title}"}',
+            }, {"artist": "Test Artist", "title": "Test Track"})
+        self.assertTrue(result["success"], result["message"])
+        self.assertEqual(client.url, "https://hooks.example.invalid/radio")
+        self.assertEqual(json.loads(client.body), {"artist": "Test Artist", "title": "Test Track"})
+        self.assertEqual(client.headers["Content-Type"], "application/json")
+
+    async def test_generic_webhook_can_use_http_get_query_placeholders(self):
+        class Response:
+            status_code = 200
+            is_success = True
+        class Client:
+            def __init__(self, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return False
+            async def get(self, url, **kwargs):
+                self.url = url
+                return Response()
+        client = Client()
+        with patch("app.outputs.httpx.AsyncClient", return_value=client):
+            result = await deliver_output({
+                "output_type": "generic_webhook", "transport": "http",
+                "method": "GET", "url": "https://hooks.example.invalid/track?artist={artist}&title={title}",
+                "content_type": "application/json", "payload_template": "{}",
+            }, {"artist": "Test Artist", "title": "Test Track"})
+        self.assertTrue(result["success"], result["message"])
+        self.assertIn("artist=Test%20Artist", client.url)
+        self.assertIn("title=Test%20Track", client.url)
+
+
 class ODRPadEncOutputTests(unittest.TestCase):
     def test_odr_padenc_writes_dls_and_requests_immediate_reread(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1162,7 +1213,7 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
 
     def test_all_master_output_profiles_are_accepted(self):
         from app.main import OUTPUT_PROFILE_TYPES
-        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 46)
+        self.assertEqual(len(OUTPUT_PROFILE_TYPES), 47)
         for profile in OUTPUT_PROFILE_TYPES:
             with self.subTest(profile=profile):
                 if profile == "npr_composer_playlist":
