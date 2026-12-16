@@ -75,6 +75,39 @@ class HttpInputTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(result["online"])
             self.assertIn(expected, result["error"])
 
+    async def test_empty_optional_mapping_paths_are_ignored(self):
+        response = FakeResponse({"current-track": {"artist": "Artist", "title": "Track"}})
+        source = {
+            "id": "http-source", "name": "HTTP Source",
+            "base_url": "https://example.com/metadata",
+            "input_config": json.dumps({
+                "field_mapping": {
+                    "title": "current-track.title",
+                    "artist": "current-track.artist",
+                    "album": "",
+                    "art": "",
+                },
+            }),
+        }
+        result = await read_http_input(FakeClient(response), source, record_history=False)
+        self.assertTrue(result["online"])
+        self.assertEqual(result["title"], "Track")
+        self.assertEqual(result["artist"], "Artist")
+        self.assertEqual(result["album"], "")
+        self.assertEqual(result["art"], "")
+
+    async def test_missing_nested_title_reports_available_json_keys(self):
+        response = FakeResponse({"id": "a70687", "name": "Example Station", "stream-url": "https://example.invalid/live"})
+        source = {
+            "id": "http-source", "name": "HTTP Source",
+            "base_url": "https://example.com/metadata",
+            "input_config": json.dumps({"field_mapping": {"title": "current-track.title"}}),
+        }
+        result = await read_http_input(FakeClient(response), source, record_history=False)
+        self.assertFalse(result["online"])
+        self.assertIn("current-track.title", result["error"])
+        self.assertIn("id, name, stream-url", result["error"])
+
     async def test_nested_json_mapping_and_bearer_auth(self):
         response = FakeResponse({"now_playing": {"song": {"artist": "Artist", "title": "Track"}}})
         client = FakeClient(response)
