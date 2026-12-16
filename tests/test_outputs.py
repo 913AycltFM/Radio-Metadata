@@ -1487,7 +1487,7 @@ class OutputDatabaseTests(unittest.TestCase):
             ("mastodon_post", "mastodon_access_token", "mastodon-secret", {"mastodon_instance_url": "https://mastodon.social"}),
             ("bluesky_post", "bluesky_app_password", "bluesky-secret", {"bluesky_handle": "station.bsky.social"}),
             ("radiode", "radiode_api_key", "radio-de-secret", {"radiode_broadcast": "station"}),
-            ("radioreg_net", "radioreg_org_token", "radioreg-secret", {"radioreg_stream_id": "stream-uuid"}),
+            ("radioreg_net", "radioreg_org_token", "radioreg-secret", {"radioreg_webhook_url": "https://api.radioreg.net/stream/update/stream-uuid"}),
             ("getmeradio", "getmeradio_token", "getmeradio-secret", {"getmeradio_station_id": "12345"}),
             ("google_analytics_4", "ga4_api_secret", "ga4-secret", {"ga4_measurement_id": "G-ABC123", "ga4_client_id": "configured-server-client"}),
             ("matomo_analytics", "matomo_token_auth", "matomo-secret", {"matomo_url": "https://analytics.example.invalid", "matomo_site_id": "1", "matomo_visitor_id": "0123456789abcdef"}),
@@ -1879,7 +1879,7 @@ class SupportedOutputProfileRegistryTests(unittest.TestCase):
                         radiode_broadcast="station", radiode_api_key="radio-de-key")
                 elif profile == "radioreg_net":
                     item = OutputCreate(name="Profile test", output_type=profile, transport="http",
-                        radioreg_stream_id="stream-uuid", radioreg_org_token="rr_org_token")
+                        radioreg_webhook_url="https://api.radioreg.net/stream/update/stream-uuid", radioreg_org_token="rr_org_token")
                 elif profile == "getmeradio":
                     item = OutputCreate(name="Profile test", output_type=profile, transport="http",
                         getmeradio_station_id="12345", getmeradio_token="getmeradio-token")
