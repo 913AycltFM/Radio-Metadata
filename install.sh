@@ -53,7 +53,7 @@ if [[ ! -f .env ]]; then
 fi
 
 install -d -o "${APP_USER}" -g "${APP_USER}" /var/lib/radio-metadata
-chown "${APP_USER}:${APP_USER}" .env
+chown root:"${APP_USER}" .env
 chmod 640 .env
 
 # Pre-create Certbot state directories so systemd can expose only these
@@ -126,7 +126,13 @@ ReadWritePaths=${APP_DIR} /var/lib/radio-metadata /etc/nginx /etc/letsencrypt /v
 WantedBy=multi-user.target
 EOF
 
-chown -R "${APP_USER}:${APP_USER}" "${APP_DIR}"
+# Keep application code, Git metadata, and the virtual environment root-owned.
+# The service account receives read/execute access only; mutable state lives in
+# /var/lib/radio-metadata and the environment file is group-readable only.
+chown -R root:root "${APP_DIR}"
+chmod -R u+rwX,go+rX,go-w "${APP_DIR}"
+chown root:"${APP_USER}" "${APP_DIR}/.env"
+chmod 640 "${APP_DIR}/.env"
 
 # Install a root-owned updater with a narrowly scoped sudo permission.
 cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'
@@ -160,7 +166,10 @@ write_status() {
   mv -f "$tmp" "$STATUS"
 }
 
-GIT=(git -c "safe.directory=$APP_DIR" -C "$APP_DIR")
+# Ignore system/global Git configuration and disable hooks, fsmonitor, and
+# credential helpers. The service-owned checkout is converted to root-owned
+# before any fetch/merge operation.
+GIT=(env GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c "safe.directory=$APP_DIR" -c core.hooksPath=/dev/null -c core.fsmonitor=false -c credential.helper= -C "$APP_DIR")
 OLD_COMMIT=""
 APP_PORT="$(awk -F= '$1 == "APP_PORT" {gsub(/[[:space:]]/, "", $2); print $2}' "$APP_DIR/.env" | tail -n1)"
 APP_PORT="${APP_PORT:-8000}"
@@ -209,6 +218,18 @@ fi
 
 OLD_COMMIT="$("${GIT[@]}" rev-parse HEAD)"
 trap rollback ERR
+write_status running "Stopping the application and securing the update checkout."
+
+# Stop the service before changing ownership so it cannot race the updater.
+systemctl stop radio-metadata
+chown -R root:root "$APP_DIR"
+chmod -R u+rwX,go+rX,go-w "$APP_DIR"
+chown root:"$APP_USER" "$APP_DIR/.env"
+chmod 640 "$APP_DIR/.env"
+if [[ -n "$("${GIT[@]}" status --porcelain)" ]]; then
+  echo "ERROR: local changes appeared while stopping the service; refusing to update."
+  false
+fi
 write_status running "Downloading the latest Radio Metadata update."
 
 FETCH_OK=0
@@ -225,8 +246,17 @@ if [[ "$FETCH_OK" -ne 1 ]]; then
   false
 fi
 
+# Only accept a remote main history that contains the exact installed commit.
+# This rejects local commits that were created inside the old writable checkout.
+if ! "${GIT[@]}" merge-base --is-ancestor "$OLD_COMMIT" origin/main; then
+  echo "ERROR: installed HEAD is not an ancestor of origin/main; refusing untrusted local history."
+  false
+fi
 "${GIT[@]}" merge --ff-only origin/main
-chown -R "$APP_USER:$APP_USER" "$APP_DIR"
+chown -R root:root "$APP_DIR"
+chmod -R u+rwX,go+rX,go-w "$APP_DIR"
+chown root:"$APP_USER" "$APP_DIR/.env"
+chmod 640 "$APP_DIR/.env"
 
 # Ensure the Certbot paths exist before the refreshed HTTPS helper starts a
 # transient systemd service with these paths in ReadWritePaths. Missing paths
