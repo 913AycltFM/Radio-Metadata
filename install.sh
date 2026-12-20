@@ -279,8 +279,8 @@ chmod 440 /etc/sudoers.d/radio-metadata-https
 visudo -cf /etc/sudoers.d/radio-metadata-https
 
 # Refresh the root-owned updater itself for subsequent dashboard updates.
-UPDATER_MARKER="cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'"
-if ! grep -Fq "$UPDATER_MARKER" "$APP_DIR/install.sh"; then
+SELF_UPDATE_MARKER="cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'"
+if ! grep -Fq "$SELF_UPDATE_MARKER" "$APP_DIR/install.sh"; then
   echo "ERROR: updater source is missing from the updated installer."
   false
 fi
