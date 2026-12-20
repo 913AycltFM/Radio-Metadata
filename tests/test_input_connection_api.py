@@ -64,6 +64,25 @@ class InputConnectionTestApiTests(unittest.TestCase):
         self.assertIn('await saveInput({preventDefault(){},target:form})', source)
         self.assertIn('form.elements.vendor_http_url.required=vendor&&vendorTransport==="http"', source)
 
+    def test_all_edit_buttons_have_guarded_edit_handlers_and_correct_rds_panel(self):
+        source = Path("static/app.js").read_text(encoding="utf-8")
+        edit_attributes = (
+            "data-edit-input", "data-edit-output", "data-edit-message",
+            "data-artwork-edit", "data-merge-edit", "data-rule-edit",
+            "data-rds-edit", "data-rds-output-edit", "data-input-schedule-edit",
+        )
+        for attribute in edit_attributes:
+            with self.subTest(attribute=attribute):
+                self.assertIn(attribute, source)
+        self.assertIn('function findRecord(records,id,key="id")', source)
+        self.assertIn('findRecord(outputs,oe.dataset.editOutput)', source)
+        self.assertIn('findRecord(inputSchedules,id)', source)
+        self.assertIn('findRecord(dataRules,id)', source)
+        self.assertIn('findRecord(artworkEntries,id)', source)
+        self.assertIn('document.getElementById(currentPage==="radiotext"?"radiotext-list":"rds-list")', source)
+        self.assertIn('if(id!==null&&!item)', source)
+        self.assertIn('if(existing&&!found)', source)
+
     def test_editing_push_inputs_preserves_existing_token_hash(self):
         token_types = ("webhook", "radioboss", "mairlist", "megaseg", "nextkast", "zenon")
         for input_type in token_types:
