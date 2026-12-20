@@ -278,6 +278,23 @@ printf '%s\n' 'radiometa ALL=(root) NOPASSWD: /usr/local/sbin/radio-metadata-htt
 chmod 440 /etc/sudoers.d/radio-metadata-https
 visudo -cf /etc/sudoers.d/radio-metadata-https
 
+# Refresh the root-owned updater itself for subsequent dashboard updates.
+UPDATER_MARKER="cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'"
+if ! grep -Fq "$UPDATER_MARKER" "$APP_DIR/install.sh"; then
+  echo "ERROR: updater source is missing from the updated installer."
+  false
+fi
+UPDATER_TMP="$(mktemp /usr/local/sbin/radio-metadata-update.XXXXXX)"
+sed -n "/^cat >\\/usr\\/local\\/sbin\\/radio-metadata-update <<'UPDATER'$/,/^UPDATER$/p" "$APP_DIR/install.sh" | sed '1d;$d' >"$UPDATER_TMP"
+if [[ ! -s "$UPDATER_TMP" ]]; then
+  rm -f "$UPDATER_TMP"
+  echo "ERROR: could not extract the refreshed updater."
+  false
+fi
+chown root:root "$UPDATER_TMP"
+chmod 750 "$UPDATER_TMP"
+mv -f "$UPDATER_TMP" /usr/local/sbin/radio-metadata-update
+
 PIP_OK=0
 for attempt in 1 2 3; do
   echo "Dependency installation attempt $attempt of 3"
