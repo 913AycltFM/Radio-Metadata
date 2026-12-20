@@ -1549,7 +1549,12 @@ async def flush_pending_output_metadata() -> None:
         if result["success"]:
             logger.info("Output %s delivered metadata via %s: %s", destination["name"], str(destination.get("transport") or "http").upper(), result["message"])
         else:
-            logger.warning("Output %s failed: %s", destination["name"], result["message"])
+            # Keep the most recent metadata pending after a failed delivery.
+            # setdefault preserves a newer track that arrived while this send
+            # was in flight. The per-output interval above provides a retry
+            # cooldown, avoiding a tight failure loop.
+            pending_output_metadata.setdefault(str(destination["id"]), metadata)
+            logger.warning("Output %s failed; metadata retained for retry: %s", destination["name"], result["message"])
 
 
 
