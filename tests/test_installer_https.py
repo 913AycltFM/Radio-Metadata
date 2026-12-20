@@ -96,9 +96,9 @@ class InstallerHttpsTests(unittest.TestCase):
         updater = updater.split("\nUPDATER", 1)[0]
         self.assertIn('SELF_UPDATE_MARKER="cat >/usr/local/sbin/radio-metadata-update', updater)
         self.assertIn('mktemp /usr/local/sbin/radio-metadata-update.XXXXXX', updater)
-        self.assertIn('chown root:root "$UPDATER_TMP"', updater)
-        self.assertIn('chmod 750 "$UPDATER_TMP"', updater)
-        self.assertIn('mv -f "$UPDATER_TMP" /usr/local/sbin/radio-metadata-update', updater)
+        self.assertIn('chown root:root "$REFRESH_TMP"', updater)
+        self.assertIn('chmod 750 "$REFRESH_TMP"', updater)
+        self.assertIn('mv -f "$REFRESH_TMP" /usr/local/sbin/radio-metadata-update', updater)
 
     def test_installer_shell_syntax(self):
         result = subprocess.run(["bash", "-n", str(Path(__file__).resolve().parents[1] / "install.sh")], capture_output=True, text=True)
