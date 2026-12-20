@@ -94,7 +94,7 @@ class InstallerHttpsTests(unittest.TestCase):
     def test_dashboard_updater_refreshes_its_own_root_helper(self):
         updater = self.installer.split("cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'", 1)[1]
         updater = updater.split("\nUPDATER", 1)[0]
-        self.assertIn('UPDATER_MARKER="cat >/usr/local/sbin/radio-metadata-update', updater)
+        self.assertIn('SELF_UPDATE_MARKER="cat >/usr/local/sbin/radio-metadata-update', updater)
         self.assertIn('mktemp /usr/local/sbin/radio-metadata-update.XXXXXX', updater)
         self.assertIn('chown root:root "$UPDATER_TMP"', updater)
         self.assertIn('chmod 750 "$UPDATER_TMP"', updater)
