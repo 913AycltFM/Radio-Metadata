@@ -80,7 +80,7 @@ class InstallerHttpsTests(unittest.TestCase):
 
     def test_dashboard_updater_disables_git_hooks_and_rejects_untrusted_local_history(self):
         updater = self.installer.split("cat >/usr/local/sbin/radio-metadata-update <<'UPDATER'", 1)[1]
-        updater = updater.split("\\nUPDATER", 1)[0]
+        updater = updater.split("\nUPDATER", 1)[0]
         self.assertIn('GIT_CONFIG_NOSYSTEM=1', updater)
         self.assertIn('GIT_CONFIG_GLOBAL=/dev/null', updater)
         self.assertIn('core.hooksPath=/dev/null', updater)
