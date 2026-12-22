@@ -2,6 +2,15 @@
 
 **by 91.3 Ayclt FM**
 
+## Project website
+
+A public-facing project website is available in the `website/` directory and is deployed through GitHub Pages by the `.github/workflows/deploy-website.yml` workflow. Once GitHub Pages is enabled for this repository with **GitHub Actions** as its build and deployment source, the site will be available at:
+
+- https://913aycltfm.github.io/Radio-Metadata/
+
+The website is a public project overview and does not expose or replace the private Radio Metadata management dashboard.
+
+
 An independent, open-source radio metadata platform supporting **FM broadcast RDS/RBDS and internet radio metadata**. It receives now-playing information from playout, automation, and streaming systems; manages FM RDS data for compatible encoders; and distributes internet-radio metadata through supported streaming APIs and integrations. It does not generate FM audio or replace transmitter hardware.
 
 **No licensing system:** no trials, license keys, activation, expiration, or license-based feature restrictions.
