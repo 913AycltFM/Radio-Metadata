@@ -4,7 +4,7 @@
 
 ## Project website
 
-A public-facing project website is available in the `website/` directory and is deployed through GitHub Pages by the `.github/workflows/deploy-website.yml` workflow. Once GitHub Pages is enabled for this repository with **GitHub Actions** as its build and deployment source, the site will be available at:
+A public-facing project website is available in the `website/` directory and is deployed through GitHub Pages by the `.github/workflows/deploy-website.yml` workflow. To enable publishing, open **Repository Settings → Pages → Build and deployment → Source** and select **GitHub Actions**. The deployment workflow then publishes the site at:
 
 - https://913aycltfm.github.io/Radio-Metadata/
 
